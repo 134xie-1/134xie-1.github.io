@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=34">
+  <link rel="stylesheet" href="./style.css?v=35">
 </head>
 <body>
   <div id="app">
@@ -68,6 +68,10 @@
         <button class="block-chip" data-mat="plankslab" type="button">🟫<span class="block-count">0</span></button>
         <button class="block-chip" data-mat="plankfull" type="button">🟤<span class="block-count">0</span></button>
         <button class="block-chip" data-mat="torch" type="button">🔥<span class="block-count">0</span></button>
+      </div>
+      <div id="statsBar" class="stats-bar" aria-label="生命与饱食度">
+        <div id="heartsRow" class="stats-row hearts"></div>
+        <div id="foodRow" class="stats-row food"></div>
       </div>
       <div id="hotBar" class="hot-bar" aria-label="物品栏"></div>
       <button id="bagBtn" class="bag-btn" type="button" aria-label="背包">🎒</button>
@@ -222,6 +226,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=34"></script>
+  <script type="module" src="./main.js?v=35"></script>
 </body>
 </html>
