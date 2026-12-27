@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=39';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=39';
+import { mqttConnect, ntfyConnect } from './net.js?v=40';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=40';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3283,7 +3283,7 @@ function openBag() {
   bagPanel.hidden = false;
   hideHint();
 }
-function closeBag() { bagPanel.hidden = true; }
+function closeBag() { cancelBagDrag(); bagPanel.hidden = true; }
 function bagMoveToHot(i) {
   const s = bagSlots[i];
   if (!s) return;
@@ -3333,6 +3333,134 @@ if (bagBtn) bagBtn.addEventListener('click', () => { if (bagPanel.hidden) openBa
 if (bagCloseBtn) bagCloseBtn.addEventListener('click', closeBag);
 if (bagGrid) bagGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) bagMoveToHot(Number(b.dataset.bag)); });
 if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) hotMoveToBag(Number(b.dataset.hot2)); });
+
+/* ---------- 背包：长按拖动物品（拖到垃圾桶删除 / 拖到别的格子换位置） ---------- */
+const bagTrashEl = document.getElementById('bagTrash');
+const BAG_LONG_PRESS = 380;
+let bagPress = null; // 按下了但还没到长按时长
+let bagDrag = null;  // 已经拿起来拖动
+let bagSuppressClickUntil = 0;
+function bagSlotArr(from) { return from === 'hot' ? hotSlots : bagSlots; }
+function bagCellAt(target) {
+  if (!target || !target.closest) return null;
+  const b = target.closest('.bag-cell');
+  if (!b) return null;
+  if (bagGrid && bagGrid.contains(b) && b.dataset.bag !== undefined) return { from: 'bag', i: Number(b.dataset.bag), cell: b };
+  if (bagHot && bagHot.contains(b) && b.dataset.hot2 !== undefined) return { from: 'hot', i: Number(b.dataset.hot2), cell: b };
+  return null;
+}
+function bagCancelPress() {
+  if (bagPress) {
+    clearTimeout(bagPress.timer);
+    bagPress = null;
+  }
+}
+function bagTrashUnder(e) {
+  if (!bagTrashEl) return false;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  return !!(el && (el === bagTrashEl || bagTrashEl.contains(el)));
+}
+function bagDragActivate() {
+  if (!bagPress) return;
+  const p = bagPress;
+  bagPress = null;
+  if (!bagPanel || bagPanel.hidden) return;
+  const s = bagSlotArr(p.from)[p.i];
+  if (!s) return;
+  const ghost = document.createElement('div');
+  ghost.className = 'drag-ghost';
+  ghost.innerHTML = ITEMS[s.id].icon + '<span class="ghost-n">' + s.n + '</span>';
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.appendChild(ghost);
+  bagDrag = { from: p.from, i: p.i, id: s.id, pointerId: p.pointerId, cell: p.cell, ghost };
+  ghost.style.left = p.x + 'px';
+  ghost.style.top = p.y + 'px';
+  if (p.cell) p.cell.classList.add('dragging');
+  if (bagTrashEl) bagTrashEl.classList.add('armed');
+  bagSuppressClickUntil = performance.now() + 900;
+  vibrate();
+  sfx('click');
+}
+function bagDragEnd(e, cancelled) {
+  if (!bagDrag) return;
+  if (e && e.pointerId !== undefined && e.pointerId !== bagDrag.pointerId) return;
+  const d = bagDrag;
+  bagDrag = null;
+  if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+  if (d.cell) d.cell.classList.remove('dragging');
+  if (bagTrashEl) { bagTrashEl.classList.remove('armed'); bagTrashEl.classList.remove('over'); }
+  bagSuppressClickUntil = performance.now() + 500;
+  if (cancelled || !e) return;
+  if (bagTrashUnder(e)) {
+    const arr = bagSlotArr(d.from);
+    const s = arr[d.i];
+    if (!s) return;
+    arr[d.i] = null;
+    invSync();
+    invUIUpdate();
+    sfx('break');
+    toast('已删除 ' + ITEMS[s.id].name + ' ×' + s.n);
+    return;
+  }
+  const over = bagCellAt(document.elementFromPoint(e.clientX, e.clientY));
+  if (over && !(over.from === d.from && over.i === d.i)) {
+    const A = bagSlotArr(d.from);
+    const B = bagSlotArr(over.from);
+    const tmp = A[d.i];
+    A[d.i] = B[over.i];
+    B[over.i] = tmp;
+    invSync();
+    invUIUpdate();
+  }
+}
+function cancelBagDrag() {
+  bagCancelPress();
+  if (bagDrag) bagDragEnd(null, true);
+}
+if (bagPanel) {
+  bagPanel.addEventListener('contextmenu', (e) => e.preventDefault());
+  bagPanel.addEventListener('pointerdown', (e) => {
+    if (bagDrag || bagPress) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const info = bagCellAt(e.target);
+    if (!info) return;
+    if (!bagSlotArr(info.from)[info.i]) return;
+    const pt = fixPoint(e);
+    bagSuppressClickUntil = 0;
+    const press = { ...info, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, x: pt.x, y: pt.y, timer: 0 };
+    press.timer = setTimeout(() => {
+      if (bagPress === press) bagDragActivate();
+    }, BAG_LONG_PRESS);
+    bagPress = press;
+  });
+  // 长按/拖动结束后吞掉随之而来的那一次 click，避免误触「点一下移动」
+  bagPanel.addEventListener('click', (e) => {
+    if (performance.now() < bagSuppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+}
+window.addEventListener('pointermove', (e) => {
+  if (bagPress && e.pointerId === bagPress.pointerId) {
+    if (Math.hypot(e.clientX - bagPress.sx, e.clientY - bagPress.sy) > 9) bagCancelPress();
+    return;
+  }
+  if (!bagDrag || e.pointerId !== bagDrag.pointerId) return;
+  if (e.cancelable) e.preventDefault();
+  const pt = fixPoint(e);
+  bagDrag.ghost.style.left = pt.x + 'px';
+  bagDrag.ghost.style.top = pt.y + 'px';
+  if (bagTrashEl) bagTrashEl.classList.toggle('over', bagTrashUnder(e));
+});
+window.addEventListener('pointerup', (e) => {
+  if (bagPress && e.pointerId === bagPress.pointerId) bagCancelPress();
+  if (bagDrag && e.pointerId === bagDrag.pointerId) bagDragEnd(e, false);
+});
+window.addEventListener('pointercancel', (e) => {
+  if (bagPress && e.pointerId === bagPress.pointerId) bagCancelPress();
+  if (bagDrag && e.pointerId === bagDrag.pointerId) bagDragEnd(e, true);
+});
 
 /* ---------- 箱子（64 格储物） ---------- */
 let openChestBlock = null;
