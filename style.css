@@ -1691,3 +1691,63 @@ body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124
 .atk-cd.ready .fill {
   filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
 }
+
+/* ---------- 生命红星 + 饱食度（物品栏上方，左红星右饱食） ---------- */
+.stats-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(64px + var(--s-bottom));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: rgba(8, 14, 26, 0.34);
+  z-index: 4;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.stats-row { display: flex; align-items: center; gap: 1px; }
+
+.stat-heart, .stat-food {
+  position: relative;
+  display: inline-block;
+  font-style: normal;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stat-heart { font-size: 15px; }
+.stat-food { font-size: 14px; }
+
+.stat-heart i, .stat-food i {
+  font-style: normal;
+  display: block;
+  line-height: 1;
+}
+
+.stat-heart .st-bg { color: rgba(255, 255, 255, 0.20); }
+.stat-heart .st-fg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #ff3b30;
+  text-shadow: 0 0 4px rgba(255, 60, 40, 0.55);
+  clip-path: inset(0 calc(100% - var(--f, 100%)) 0 0);
+}
+
+.stat-food .st-bg { filter: grayscale(1) brightness(0.55); opacity: 0.45; }
+.stat-food .st-fg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  clip-path: inset(0 calc(100% - var(--f, 100%)) 0 0);
+}
+
+@media (orientation: landscape) {
+  .stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 10px; }
+}
+body.landscape .stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 10px; }
