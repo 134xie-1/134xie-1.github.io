@@ -1323,3 +1323,5 @@ body.landscape .block-chip { width: 44px; height: 44px; border-radius: 14px; fon
 }
 body.landscape .attack-btn { right: calc(14px + var(--s-right)); bottom: calc(96px + var(--s-bottom)); width: 62px; height: 62px; }
 body.landscape .attack-btn .atk-ico { font-size: 19px; }
+
+.menu-sound-row { display: flex; justify-content: center; margin: -4px 0 14px; }

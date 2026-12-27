@@ -1,6 +1,16 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=17';
+import { mqttConnect, ntfyConnect } from './net.js?v=18';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=18';
+
+// 首次触摸/按键时解锁音频（浏览器要求用户手势）
+window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
+window.addEventListener('keydown', () => { unlockAudio(); }, { passive: true });
+// 所有按钮点击的通用轻响
+document.addEventListener('click', (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (btn) sfx('click');
+});
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
@@ -2189,6 +2199,7 @@ function setTime(idx, persist = true) {
   timeIndex = idx;
   progress.time = idx;
   paletteTarget = PALETTES[idx];
+  sfx('time');
   for (const c of chips) c.classList.toggle('on', Number(c.dataset.time) === idx);
   if (persist) saveProgress();
 }
@@ -2260,6 +2271,7 @@ function doJump() {
   if (state.mode !== 'first' || !player.grounded) return;
   player.velY = 2.2;
   player.grounded = false;
+  sfx('jump');
 }
 jumpBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -2319,12 +2331,14 @@ function toggleDoor() {
     return;
   }
   doorState.target = closing ? 0 : 1;
+  sfx('door');
   vibrate();
   toast(closing ? '门轻轻合上了' : '门吱呀一声打开了');
 }
 function toggleLamp() {
   lampOn = !lampOn;
   progress.lampOn = lampOn;
+  sfx('lamp');
   vibrate();
   saveProgress();
   toast(lampOn ? '提灯亮了起来' : '提灯熄灭了');
@@ -2332,6 +2346,7 @@ function toggleLamp() {
 function toggleFire() {
   fireOn = !fireOn;
   progress.fireOn = fireOn;
+  sfx(fireOn ? 'fireOn' : 'fireOff');
   if (fireOn && !progress.done.fire) {
     progress.done.fire = true;
     syncJournalUI();
@@ -2343,6 +2358,7 @@ function toggleFire() {
 function doSleep() {
   if (sleepAnim) return;
   sleepAnim = { t: 0, switched: false, pitch0: player.pitch, yaw0: player.yaw };
+  sfx('sleep');
   toast('躺下休息……');
 }
 function pickFlower(i) {
@@ -2351,6 +2367,7 @@ function pickFlower(i) {
   progress.flowers[i] = true;
   progress.done.flower = true;
   flowerCount++;
+  sfx('pick');
   syncJournalUI();
   saveProgress();
   vibrate();
@@ -2609,6 +2626,7 @@ function netAddPeer(id, name, color) {
     mesh: makeGhostMeshes(color || 0),
     last: performance.now(),
   });
+  sfx('join');
   toast((name || '朋友') + ' 来到了浮空岛');
   netRenderUI();
 }
@@ -2616,6 +2634,7 @@ function netRemovePeer(id) {
   const pr = net.peers.get(id);
   if (!pr) return;
   net.peers.delete(id);
+  sfx('leave');
   toast(pr.name + ' 离开了');
   netRenderUI();
 }
@@ -3122,6 +3141,7 @@ function tryPlace() {
   if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   inv[cost]--;
   pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
+  sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
   resBadgeUpdate();
   blockBarUpdate();
@@ -3182,9 +3202,10 @@ function craftDo(id) {
   if (!r) return;
   if (r.once && r.done) { toast('已经打造过了'); return; }
   for (const k of Object.keys(r.cost)) {
-    if ((inv[k] || 0) < r.cost[k]) { toast('材料不足'); return; }
+    if ((inv[k] || 0) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
   }
   for (const k of Object.keys(r.cost)) inv[k] -= r.cost[k];
+  sfx('craft');
   if (r.gives.torch) inv.torch += r.gives.torch;
   if (r.gives.plank) inv.plank += r.gives.plank;
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
@@ -3241,6 +3262,7 @@ function mineSwing() {
   const dmgTable = curTool === 'build' ? TOOL_DMG.hand : TOOL_DMG[curTool];
   let dm = dmgTable[targetedBlock.mat] || 0.34;
   if (curTool === 'pick' && pickUpgraded && (targetedBlock.mat === 'stone' || targetedBlock.mat === 'ore')) dm *= 1.5;
+  sfx(targetedBlock.mat === 'wood' ? 'hit_wood' : targetedBlock.mat === 'ore' ? 'hit_ore' : 'hit_stone');
   targetedBlock.dmg += dm;
   while (targetedBlock.dmg >= 1 && targetedBlock.hp > 0) {
     targetedBlock.dmg -= 1;
@@ -3256,6 +3278,7 @@ function mineSwing() {
 function breakBlock(b) {
   b.alive = false;
   b.respawnAt = performance.now() + 30000;
+  sfx('break');
   spawnShards(b, 12);
   const m = BLOCK_MATS[b.mat];
   if (m.drop) {
@@ -3279,12 +3302,14 @@ function attackSwing() {
       if (net.status === 'on') netSend({ t: 'hit', target: pr.id, dmg, from: net.myName });
     }
   }
+  sfx(hitAny ? 'smack' : 'swing');
   if (hitAny) pvp.shake = 0.18;
 }
 function pvpTakeHit(dmg, from) {
   pvp.hp -= dmg;
   pvp.hurtFlash = 0.35;
   pvp.shake = 0.22;
+  sfx('hurt');
   hpBarUpdate();
   if (pvp.hp <= 0) {
     pvp.hp = 100;
@@ -3292,6 +3317,7 @@ function pvpTakeHit(dmg, from) {
     player.jumpY = 0; player.velY = 0; player.grounded = true;
     player.ground = groundAt(0, 0);
     hpBarUpdate();
+    sfx('die');
     toast('你被 ' + (from || '对方') + ' 击倒了，已回到出生点');
     if (net.status === 'on') netSend({ t: 'die', name: net.myName });
   }
@@ -3470,6 +3496,8 @@ async function boot() {
   try { await loadProgress(); } catch (err) { /* 用默认进度打开 */ }
   applyProgress();
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
+  try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
+  renderSoundBtn();
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
@@ -3486,7 +3514,9 @@ function updatePlayer(dt) {
     return;
   }
   const depth = waterDepthAt(player.x, player.z);
+  const wasSwimming = player.swimming;
   player.swimming = depth > 0.3;
+  if (player.swimming && !wasSwimming) sfx('splash');
   if (player.swimming && !player.swimmingPrev) {
     toast('水好清凉，游起来了！');
     vibrate('light');
@@ -3530,7 +3560,11 @@ function updatePlayer(dt) {
       player.z = nz;
       moving = true;
     }
-    if (moving) player.walkPhase += dt * 7.5 * Math.min(1, mag);
+    if (moving) {
+      const prevStep = Math.floor(player.walkPhase / Math.PI);
+      player.walkPhase += dt * 7.5 * Math.min(1, mag);
+      if (Math.floor(player.walkPhase / Math.PI) !== prevStep && player.grounded) sfx('step');
+    }
   }
   player.moving = moving;
 
@@ -3567,6 +3601,7 @@ function updatePlayer(dt) {
     }
     // 下落落到支撑面上
     if (player.velY <= 0 && feet <= support && feet > support - 0.55) {
+      if (player.velY < -1.2) sfx('land');
       player.ground = support;
       player.jumpY = 0;
       player.velY = 0;
@@ -4007,6 +4042,9 @@ function advance(dt) {
       }
     }
   }
+  // 篝火噼啪声
+  if (fireOn && Math.random() < dt * 2.4) sfx('crackle');
+
   updatePrompt();
 
   if (state.mode === 'orbit') {
@@ -4073,6 +4111,19 @@ const bindInfo = document.getElementById('bindInfo');
 const slotListEl = document.getElementById('slotList');
 const menuCloseBtn = document.getElementById('menuCloseBtn');
 const menuBtn = document.getElementById('menuBtn');
+const soundBtn = document.getElementById('soundBtn');
+
+function renderSoundBtn() {
+  if (soundBtn) soundBtn.textContent = isMuted() ? '🔇 音效：关' : '🔊 音效：开';
+}
+if (soundBtn) {
+  soundBtn.addEventListener('click', () => {
+    setMuted(!isMuted());
+    myStore.set('muted', isMuted());
+    renderSoundBtn();
+    if (!isMuted()) { unlockAudio(); sfx('craft'); }
+  });
+}
 
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
