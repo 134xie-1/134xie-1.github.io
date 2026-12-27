@@ -1,0 +1,149 @@
+// ============================================================
+// 极简 MQTT 3.1.1 over WebSocket —— 联机中转
+// 不需要任何后端：两个玩家连到同一个公共 MQTT 服务器，
+// 订阅同一个房间主题，互相转发位置。
+// ============================================================
+
+export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
+  let ws = null;
+  let alive = false;
+  const clientId = 'dsh' + Math.random().toString(36).slice(2, 12);
+  const enc = (s) => new TextEncoder().encode(s);
+  const dec = new TextDecoder();
+
+  function varint(n) {
+    const b = [];
+    do {
+      let d = n % 128;
+      n = Math.floor(n / 128);
+      if (n > 0) d |= 0x80;
+      b.push(d);
+    } while (n > 0);
+    return b;
+  }
+  function str(s) {
+    const u = enc(s);
+    return [...varint(u.length), ...u];
+  }
+
+  function connect() {
+    try {
+      ws = new WebSocket(url);
+    } catch (err) {
+      onError && onError(err);
+      return;
+    }
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      // CONNECT
+      const vh = [0, 4, ...enc('MQTT'), 4, 0x02, 0, 30]; // 协议名、等级4、clean session、keepalive 30s
+      const body = [...vh, ...str(clientId)];
+      ws.send(new Uint8Array([0x10, ...varint(body.length), ...body]).buffer);
+    };
+    ws.onmessage = (ev) => {
+      const buf = new Uint8Array(ev.data);
+      let i = 0;
+      const b0 = buf[i++];
+      let mul = 1;
+      let rl = 0;
+      for (;;) {
+        const d = buf[i++];
+        rl += (d & 127) * mul;
+        if (!(d & 128)) break;
+        mul *= 128;
+      }
+      const kind = b0 & 0xF0;
+      if (kind === 0x20) {
+        // CONNACK
+        if (buf[i] === 0) {
+          alive = true;
+          onOpen && onOpen();
+        } else {
+          onError && onError(new Error('MQTT CONNACK ' + buf[i]));
+        }
+      } else if (kind === 0x30) {
+        // PUBLISH
+        const qos = (b0 >> 1) & 3;
+        const tl = (buf[i] << 8) | buf[i + 1];
+        const topic = dec.decode(buf.subarray(i + 2, i + 2 + tl));
+        const payload = dec.decode(buf.subarray(i + 2 + tl + (qos > 0 ? 2 : 0)));
+        onMessage && onMessage(topic, payload);
+      }
+      // PINGRESP / SUBACK：忽略
+    };
+    ws.onclose = () => {
+      alive = false;
+      onClose && onClose();
+    };
+    ws.onerror = (e) => {
+      onError && onError(e);
+    };
+  }
+  connect();
+
+  return {
+    get alive() {
+      return alive;
+    },
+    subscribe(topic) {
+      if (!ws || ws.readyState !== 1) return;
+      const body = [0, 1, ...str(topic), 0];
+      ws.send(new Uint8Array([0x82, ...varint(body.length), ...body]).buffer);
+    },
+    publish(topic, payload) {
+      if (!ws || ws.readyState !== 1) return;
+      const body = [...str(topic), ...enc(payload)];
+      ws.send(new Uint8Array([0x30, ...varint(body.length), ...body]).buffer);
+    },
+    ping() {
+      if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xC0, 0]).buffer);
+    },
+    close() {
+      try {
+        ws && ws.close();
+      } catch (err) { /* ignore */ }
+    },
+  };
+}
+
+// ============================================================
+// ntfy 中转：纯 HTTPS 的发布/订阅（EventSource 收消息，POST 发消息）。
+// 不需要密钥，跨域允许 *，适合在 MQTT 端口被网络屏蔽时兜底。
+// ============================================================
+export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
+  let es = null;
+  let opened = false;
+  try {
+    es = new EventSource('https://ntfy.sh/' + topic + '/sse');
+  } catch (err) {
+    onError && onError(err);
+    return { alive: false, publish() {}, close() {}, ping() {} };
+  }
+  es.onopen = () => {
+    if (!opened) {
+      opened = true;
+      onOpen && onOpen();
+    }
+  };
+  es.onmessage = (e) => {
+    onMessage && onMessage(topic, e.data);
+  };
+  es.onerror = () => {
+    // SSE 自带重连；真正断开会由上层超时/心跳兜底
+  };
+  return {
+    get alive() {
+      return opened;
+    },
+    publish(t, payload) {
+      fetch('https://ntfy.sh/' + topic, { method: 'POST', body: payload }).catch(() => {});
+    },
+    ping() { /* SSE keepalive 自带 */ },
+    close() {
+      opened = false;
+      try {
+        es.close();
+      } catch (err) { /* ignore */ }
+    },
+  };
+}
