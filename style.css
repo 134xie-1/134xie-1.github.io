@@ -920,7 +920,7 @@ body.immersive .sheet {
 
 .hp-wrap {
   position: absolute;
-  top: calc(12px + var(--s-top));
+  top: calc(62px + var(--s-top));
   left: calc(12px + var(--s-left));
   width: 132px;
   height: 10px;
