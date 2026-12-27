@@ -1720,7 +1720,7 @@ body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124
   -webkit-user-select: none;
 }
 
-.stat-heart { font-size: 15px; }
+.stat-heart { font-size: 16px; }
 .stat-food { font-size: 14px; }
 
 .stat-heart i, .stat-food i {
