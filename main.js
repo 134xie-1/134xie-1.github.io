@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=30';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=30';
+import { mqttConnect, ntfyConnect } from './net.js?v=31';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=31';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3680,9 +3680,32 @@ function renderGameCards() {
   if (a) a.classList.toggle('on', menuWorld === 'isle');
   if (b) b.classList.toggle('on', menuWorld === 'mc');
 }
+const MENU_TEXTS = {
+  isle: {
+    title: '🏝️ 浮空岛',
+    sub: '3D 小岛漫游 · 采花挖矿 · 工作台合成 · 联机对战',
+    saveLabel: '浮空岛存档（3 个槽位）',
+  },
+  mc: {
+    title: '⛏ 我的世界',
+    sub: '方块世界 · 挖矿 · 建造 · 丛林 / 沼泽 / 雪地',
+    saveLabel: '我的世界存档（3 个槽位）',
+  },
+};
+function renderMenuTexts() {
+  const x = MENU_TEXTS[menuWorld === 'mc' ? 'mc' : 'isle'];
+  const tEl = document.querySelector('.menu-title');
+  if (tEl) tEl.textContent = x.title;
+  const sEl = document.querySelector('.menu-sub');
+  if (sEl) sEl.textContent = x.sub;
+  const lEl = document.getElementById('saveLabel');
+  if (lEl) lEl.textContent = x.saveLabel;
+}
 function selectGame(w) {
   menuWorld = w === 'mc' ? 'mc' : 'isle';
   renderGameCards();
+  renderMenuTexts();
+  renderSlots();
 }
 function setWorld(w, quiet) {
   w = w === 'mc' ? 'mc' : 'isle';
@@ -4272,6 +4295,7 @@ async function boot() {
   renderSoundBtn();
   renderCtrlModeBtn();
   renderGameCards();
+  renderMenuTexts();
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
@@ -4950,7 +4974,10 @@ const myStore = {
 };
 
 const SLOT_COUNT = 3;
-const slotKey = (i) => 'save' + (i + 1);
+// 两个游戏各自 3 个存档槽：浮空岛沿用旧的 save1..3（旧存档不动），我的世界用 mcsave1..3
+const WORLD_SAVES = { isle: ['save1', 'save2', 'save3'], mc: ['mcsave1', 'mcsave2', 'mcsave3'] };
+const slotKeyFor = (w, i) => WORLD_SAVES[w === 'mc' ? 'mc' : 'isle'][i];
+const slotKey = (i) => slotKeyFor(state.world, i);
 let profile = { name: '', id: '', bound: false };
 let activeSlot = -1;
 
@@ -5089,15 +5116,19 @@ function applySave(s) {
 
 async function saveToSlot(i, silent) {
   if (i < 0 || i >= SLOT_COUNT) return;
+  if (!silent && menuWorld !== state.world) {
+    toast('先点「开始」进入' + (menuWorld === 'mc' ? '我的世界' : '浮空岛') + '再保存');
+    return;
+  }
   const data = collectSave();
-  await myStore.set(slotKey(i), data);
+  await myStore.set(slotKeyFor(state.world, i), data);
   activeSlot = i;
-  if (!silent) toast('已保存到存档 ' + (i + 1));
+  if (!silent) toast('已保存到' + (state.world === 'mc' ? '我的世界' : '浮空岛') + '存档 ' + (i + 1));
   if (!menuEl.hidden) renderSlots();
 }
 
 async function loadSlot(i) {
-  const s = await myStore.get(slotKey(i));
+  const s = await myStore.get(slotKeyFor(menuWorld, i));
   if (!s || typeof s !== 'object') { toast('存档 ' + (i + 1) + ' 是空的'); return; }
   applySave(s);
   if (menuWorld !== state.world || (s.world && s.world !== state.world)) setWorld(menuWorld, true);
@@ -5113,8 +5144,19 @@ async function loadSlot(i) {
   toast('已读取存档 ' + (i + 1));
 }
 
+// 空槽「开始新游戏」：切到所选游戏，并把当前状态作为这个槽的起始存档
+async function startNewGameInSlot(i) {
+  if (i < 0 || i >= SLOT_COUNT) return;
+  setWorld(menuWorld, true);
+  activeSlot = i;
+  await saveToSlot(i, true);
+  activeSlot = i;
+  closeMenu();
+  toast('已开始新的' + (menuWorld === 'mc' ? '我的世界' : '浮空岛') + '存档 ' + (i + 1));
+}
+
 async function deleteSlot(i) {
-  await myStore.remove(slotKey(i));
+  await myStore.remove(slotKeyFor(menuWorld, i));
   if (activeSlot === i) activeSlot = -1;
   renderSlots();
   toast('已删除存档 ' + (i + 1));
@@ -5142,16 +5184,23 @@ function renderProfileUI() {
   bindInfo.classList.toggle('bound', !!profile.name);
 }
 
+let slotsRenderSeq = 0;
 async function renderSlots() {
   if (!slotListEl) return;
+  const seq = ++slotsRenderSeq;
+  const sameWorld = menuWorld === state.world;
   const saves = [];
-  for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKey(i)));
+  for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKeyFor(menuWorld, i)));
+  if (seq !== slotsRenderSeq) return; // 有过更新的一次渲染，丢掉旧结果
   slotListEl.innerHTML = saves.map((s, i) => {
-    const head = '<div class="slot-head"><b>存档 ' + (i + 1) + '</b>' + (i === activeSlot ? '<span class="slot-tag">当前</span>' : '') + '</div>';
+    const head = '<div class="slot-head"><b>存档 ' + (i + 1) + '</b>' + (i === activeSlot && sameWorld ? '<span class="slot-tag">当前</span>' : '') + '</div>';
     if (!s || typeof s !== 'object') {
+      const btn = sameWorld
+        ? '<button class="slot-btn primary" data-act="save" data-slot="' + i + '" type="button">保存当前</button>'
+        : '<button class="slot-btn primary" data-act="new" data-slot="' + i + '" type="button">开始新游戏</button>';
       return '<div class="slot-row empty">' + head
-        + '<div class="slot-info">空存档 · 开始一局后可保存到这里</div>'
-        + '<div class="slot-btns"><button class="slot-btn primary" data-act="save" data-slot="' + i + '" type="button">保存当前</button></div></div>';
+        + '<div class="slot-info">空存档' + (sameWorld ? ' · 开始一局后可保存到这里' : ' · 点「开始新游戏」进入') + '</div>'
+        + '<div class="slot-btns">' + btn + '</div></div>';
     }
     const d = new Date(s.ts || Date.now());
     const dateStr = (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -5163,7 +5212,7 @@ async function renderSlots() {
       + '<div class="slot-info">' + info + '</div>'
       + '<div class="slot-btns">'
       + '<button class="slot-btn primary" data-act="load" data-slot="' + i + '" type="button">开始</button>'
-      + '<button class="slot-btn" data-act="save" data-slot="' + i + '" type="button">存到这里</button>'
+      + (sameWorld ? '<button class="slot-btn" data-act="save" data-slot="' + i + '" type="button">存到这里</button>' : '')
       + '<button class="slot-btn danger" data-act="del" data-slot="' + i + '" type="button">删除</button>'
       + '</div></div>';
   }).join('');
@@ -5172,6 +5221,7 @@ async function renderSlots() {
 function openMenu() {
   menuWorld = state.world;
   renderGameCards();
+  renderMenuTexts();
   renderProfileUI();
   renderSlots();
   menuEl.hidden = false;
@@ -5207,6 +5257,7 @@ if (slotListEl) {
     const act = btn.dataset.act;
     if (act === 'save') saveToSlot(i);
     else if (act === 'load') loadSlot(i);
+    else if (act === 'new') startNewGameInSlot(i);
     else if (act === 'del') { if (confirm('删除存档 ' + (i + 1) + '？')) deleteSlot(i); }
   });
 }
@@ -5330,6 +5381,9 @@ window.__isle = {
   get bag() { return { hot: hotSlots.map((s) => (s ? { ...s } : null)), bag: bagSlots.map((s) => (s ? { ...s } : null)) }; },
   openBag,
   closeBag,
+  selectGame,
+  startNewGameInSlot,
+  get slotKeys() { return WORLD_SAVES; },
   setCtrlMode,
   setWorld,
   get world() { return state.world; },
