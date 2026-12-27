@@ -804,6 +804,10 @@ body.immersive .sheet {
 
 .net-panel[hidden] { display: none; }
 
+/* 开发者密码框：需要在主界面（z-index 20）之上弹出 */
+#devPanel { z-index: 30; }
+.dev-save-hint { color: #9fd3ff; text-align: center; margin: -8px 0 12px; }
+
 .net-card {
   position: relative;
   width: min(100%, 360px);
@@ -1629,6 +1633,17 @@ body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124
   color: rgba(255, 255, 255, 0.5);
   margin-top: 2px;
 }
+
+/* 底部版本号（启动画面 + 主界面） */
+.splash-version,
+.menu-version {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.42);
+}
+.splash-version { margin-top: 10px; }
+.menu-version { margin-top: 2px; }
 
 /* ---------- 攻击冷却小剑（准星下方，横向，透明底 + 白色冷却条从剑尖往剑柄填） ---------- */
 .atk-cd {
