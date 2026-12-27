@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=40';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=40';
+import { mqttConnect, ntfyConnect } from './net.js?v=41';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=41';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1126,6 +1126,10 @@ uniform float uEmissive;
 uniform float uAlpha;
 uniform float uFlow;
 uniform float uTime;
+uniform vec3 uTorchPos[6];
+uniform int uTorchCount;
+uniform float uTorchRange;
+uniform float uTorchPower;
 void main() {
   vec3 N = normalize(vNormal);
   float ndl = max(dot(N, uLightDir), 0.0);
@@ -1134,6 +1138,18 @@ void main() {
   vec3 col = vColor * (amb + uLightColor * ndl);
   if (uEmissive > 0.001) {
     col = mix(col, vColor * 1.25 + vec3(0.08, 0.05, 0.01), clamp(uEmissive, 0.0, 1.0));
+  }
+  // 火把照明：离得越近越亮，有照明距离，带一点火焰跳动
+  for (int i = 0; i < 6; i++) {
+    if (i >= uTorchCount) break;
+    vec3 lp = uTorchPos[i];
+    vec3 lv = lp - vWorld;
+    float ld = length(lv);
+    float att = clamp(1.0 - ld / uTorchRange, 0.0, 1.0);
+    att *= att;
+    float flick = 0.88 + 0.12 * sin(uTime * 9.0 + lp.x * 7.0 + lp.z * 5.0);
+    float wrap = 0.5 + 0.5 * max(dot(N, lv / max(ld, 0.0001)), 0.0);
+    col += vColor * vec3(1.18, 0.74, 0.36) * (att * flick * wrap * uTorchPower);
   }
   if (uFlow > 0.5) {
     float wave = 0.5 + 0.5 * sin(vWorld.y * 7.5 + uTime * 6.5 + vWorld.x * 2.5 + vWorld.z * 2.0);
@@ -1259,6 +1275,7 @@ const mainLoc = {
 for (const u of [
   'uModel', 'uViewProj', 'uLightDir', 'uLightColor', 'uSkyAmbient', 'uGroundAmbient',
   'uFogColor', 'uFogDensity', 'uCamPos', 'uEmissive', 'uAlpha', 'uFlow', 'uTime',
+  'uTorchPos', 'uTorchCount', 'uTorchRange', 'uTorchPower',
 ]) mainLoc[u] = gl.getUniformLocation(mainProg, u);
 
 const bgLoc = { aPos: gl.getAttribLocation(bgProg, 'aPos') };
@@ -2173,8 +2190,8 @@ window.addEventListener('deviceorientation', (e) => {
     gyroBase = { yaw: yawRaw, pitch: pitchRaw, pyaw: player.yaw, ppitch: player.pitch };
     return;
   }
-  player.yaw = gyroBase.pyaw + (yawRaw - gyroBase.yaw) * (Math.PI / 180) * 0.8;
-  player.pitch = Math.max(-1.35, Math.min(1.15, gyroBase.ppitch - (pitchRaw - gyroBase.pitch) * (Math.PI / 180) * 0.8));
+  player.yaw = gyroBase.pyaw + (yawRaw - gyroBase.yaw) * (Math.PI / 180) * 0.8 * settings.sens;
+  player.pitch = Math.max(-1.35, Math.min(1.15, gyroBase.ppitch - (pitchRaw - gyroBase.pitch) * (Math.PI / 180) * 0.8 * settings.sens));
 });
 
 function pinchDistance() {
@@ -2224,8 +2241,8 @@ canvas.addEventListener('pointermove', (e) => {
         clearTimeout(mcPress.timer);
       }
     }
-    player.yaw += dx * 0.0042;
-    player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+    player.yaw += dx * 0.0042 * settings.sens;
+    player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036 * settings.sens));
     return;
   }
   if (pointers.size === 1) {
@@ -2588,8 +2605,8 @@ attackBtn.addEventListener('pointermove', (e) => {
   const dy = pt.y - attackLook.y;
   attackLook.x = pt.x;
   attackLook.y = pt.y;
-  player.yaw += dx * 0.0042;
-  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+  player.yaw += dx * 0.0042 * settings.sens;
+  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036 * settings.sens));
 });
 function endAttackHold(e) {
   if (attackLook && (!e || e.pointerId === attackLook.id)) attackLook = null;
@@ -2629,8 +2646,8 @@ interactBtn.addEventListener('pointermove', (e) => {
   const dy = pt.y - useLook.y;
   useLook.x = pt.x;
   useLook.y = pt.y;
-  player.yaw += dx * 0.0042;
-  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+  player.yaw += dx * 0.0042 * settings.sens;
+  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036 * settings.sens));
 });
 function endUseHold(e) {
   if (useLook && (!e || e.pointerId === useLook.id)) useLook = null;
@@ -2678,8 +2695,8 @@ if (placeBtn) {
     const dy = pt.y - placeLook.y;
     placeLook.x = pt.x;
     placeLook.y = pt.y;
-    player.yaw += dx * 0.0042;
-    player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+    player.yaw += dx * 0.0042 * settings.sens;
+    player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036 * settings.sens));
   });
   const endPlaceHold = (e) => {
     if (placeLook && (!e || e.pointerId === placeLook.id)) placeLook = null;
@@ -3322,7 +3339,7 @@ if (hotBarEl) {
       invTake(s.id, 1);
       satiety = Math.min(100, satiety + def.food);
       statsUpdate();
-      sfx('pick');
+      sfx('eat');
       toast('吃下 ' + def.name + ' 🍽 饱食度 +' + def.food);
     } else {
       toast(def.name + ' ×' + s.n);
@@ -3588,6 +3605,7 @@ let pvpActive = false;
 const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
 // 饱食度 0..100（10 颗 × 10），随时间下降，为 0 时缓慢掉血；睡觉回满
 let satiety = 100;
+let hungerCallN = 0; // 饥饿值下降时肚子叫的次数（调试用）
 let starveT = 0;
 
 // 通用小网格构建器（法线背离 ref 点）
@@ -3981,6 +3999,18 @@ function zombieInSafeHouse(x, z) {
   const WR = 0.085;
   return Math.abs(hl.x) < 0.62 + 0.1 + WR && hl.z > -0.48 - 0.1 - WR && hl.z < 0.48 + 0.1 + WR;
 }
+// 火把照明范围内是亮的地方：不会刷新丧尸（和火把照明距离一致）
+function torchLitAt(x, z) {
+  let gy = null;
+  for (const b of blocks) {
+    if (!b.alive || b.mc || b.mat !== 'torch') continue;
+    if (b.world && b.world !== state.world) continue;
+    if (gy === null) gy = zombieGroundAt(x, z);
+    const dx = x - b.x, dz = z - b.z, dy = (b.y + 0.1) - gy;
+    if (dx * dx + dz * dz + dy * dy < TORCH_LIGHT_RANGE * TORCH_LIGHT_RANGE) return true;
+  }
+  return false;
+}
 function spawnZombie() {
   if (zombies.length >= Z_MAX) return;
   for (let tryI = 0; tryI < 8; tryI++) {
@@ -3990,9 +4020,11 @@ function spawnZombie() {
     const z = player.z + Math.sin(a) * r;
     if (state.world === 'mc') {
       if (Math.abs(x) > MC.half - 0.4 || Math.abs(z) > MC.half - 0.4) continue;
+      if (torchLitAt(x, z)) continue; // 火把照亮的地方不刷丧尸
     } else {
       if (Math.hypot(x, z) > ISLE_R - 0.7) continue;
       if (zombieInSafeHouse(x, z)) continue; // 别刷在安全屋里
+      if (torchLitAt(x, z)) continue; // 火把照亮的地方不刷丧尸
       if (waterDepthAt(x, z) > 0.15) continue;
     }
     zombies.push({ x, z, y: zombieGroundAt(x, z), yaw: 0, hp: 20, atkCd: 0.8, hurt: 0, anim: 0, mv: false });
@@ -4357,7 +4389,7 @@ INTERACTABLES.push({
 // 合成配方
 const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩' };
 const RECIPES = [
-  { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上照亮夜晚' },
+  { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
   { id: 'plankfull', name: '完整木板', icon: '🟤', cost: { wood: 2 }, gives: { plankfull: 2 }, desc: '一整块木地板' },
   { id: 'plankslab', name: '台阶木板', icon: '🟫', cost: { wood: 1 }, gives: { plankslab: 2 }, desc: '半格高的木台阶' },
   { id: 'bread', name: '面包', icon: '🍞', cost: { apple: 2 }, gives: { bread: 1 }, desc: '饱食度 +35' },
@@ -4635,9 +4667,12 @@ setInterval(() => {
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   atkCd = Math.min(1, atkCd + 0.05 / ATK_CD_TIME);
   atkCdUpdate();
-  // 饱食度缓慢下降（约 4 分钟从满到空），空了就慢慢掉血
+  // 饱食度极缓慢下降（消耗速度降低 30 倍，约 2 小时从满到空），空了就慢慢掉血
   if (state.mode === 'first' && !sleepAnim) {
-    satiety = Math.max(0, satiety - 0.05 / 2.5);
+    const satietyBefore = Math.floor(satiety + 0.000001);
+    satiety = Math.max(0, satiety - 0.05 / 75);
+    // 每消耗 1 点饥饿值：肚子咕噜一声
+    if (Math.floor(satiety + 0.000001) < satietyBefore) { sfx('hungry'); hungerCallN++; }
     if (satiety <= 0) {
       starveT += 0.05;
       if (starveT >= 3) { starveT = 0; pvpTakeHit(2, '饥饿'); }
@@ -4745,12 +4780,35 @@ function applyProgress() {
   syncUI();
 }
 
+/* ---------- 设置：帧率上限 / 画质 / 视野 / 灵敏度 / 帧率显示 ---------- */
+const SETTINGS_DEFAULT = { fps: 60, quality: 'normal', fov: 80, sens: 1, showFps: false };
+const FPS_OPTIONS = [30, 60, 120, 165, 185];
+const QUALITY_LABEL = { low: '轻量', normal: '标准', high: '高清' };
+const TORCH_LIGHT_RANGE = 4.2;
+const torchLightFlat = new Float32Array(18);
+let lastTorchN = 0;
+let settings = { ...SETTINGS_DEFAULT };
+let displayHz = 60;
+let displayHzReady = false;
+let fpsValue = 0;
+let fpsCount = 0;
+let fpsTime = 0;
+let fpsLast = 0;
+let fpsLastDraw = 0;
+// 画质预设：轻量 = 降分辨率 + 关特效；高清 = 2x 超清渲染；标准 = 平衡
+function qualityPreset() {
+  if (settings.quality === 'low') return { dprCap: 1, scale: 0.75, effects: false, lights: 3 };
+  if (settings.quality === 'high') return { dprCap: 2, scale: 1, effects: true, lights: 6 };
+  return { dprCap: 1.5, scale: 1, effects: true, lights: 6 };
+}
+
 /* ---------- resize ---------- */
 
 let resizePending = true;
 
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const q = qualityPreset();
+  const dpr = Math.min(window.devicePixelRatio || 1, q.dprCap) * q.scale;
   // offsetWidth/Height 不受 CSS 旋转影响，横屏时仍是舞台的实际宽高
   const w = Math.max(1, Math.round((canvas.offsetWidth || window.innerWidth) * dpr));
   const h = Math.max(1, Math.round((canvas.offsetHeight || window.innerHeight) * dpr));
@@ -4802,6 +4860,7 @@ async function boot() {
       }
     }
   } catch (err) { /* ignore */ }
+  try { applySettings((await myStore.get('settings')) || {}); } catch (err) { applySettings({}); }
   renderSoundBtn();
   renderCtrlModeBtn();
   renderGameCards();
@@ -4809,6 +4868,7 @@ async function boot() {
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
+  startDisplayHzProbe();
   invUIUpdate();
   // 启动动画：先播 1.5 秒，再淡出并弹出主界面
   const splash = document.getElementById('splash');
@@ -4961,6 +5021,7 @@ function render(time) {
 
   const fp = state.mode === 'first';
   const aspect = w / h;
+  const q = qualityPreset();
 
   gl.viewport(0, 0, w, h);
   gl.clearColor(cur.horizon[0], cur.horizon[1], cur.horizon[2], 1);
@@ -4982,7 +5043,7 @@ function render(time) {
     const cp = Math.cos(pPitch);
     const sp = Math.sin(pPitch);
     const dir = [Math.sin(pYaw) * cp, sp, -Math.cos(pYaw) * cp];
-    const proj = M4.perspective((80 * Math.PI) / 180, aspect, 0.05, 120);
+    const proj = M4.perspective((settings.fov * Math.PI) / 180, aspect, 0.05, 120);
     const view = M4.lookAt(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], [0, 1, 0]);
     vp = M4.multiply(proj, view);
   } else {
@@ -5051,6 +5112,29 @@ function render(time) {
   gl.uniform3fv(mainLoc.uFogColor, cur.fog);
   gl.uniform1f(mainLoc.uFogDensity, 0.016);
   gl.uniform1f(mainLoc.uTime, time);
+
+  // 火把照明：挑离镜头最近的几支火把作为点光源（有照明距离）
+  const torchCand = [];
+  for (const b of blocks) {
+    if (!b.alive || b.mc || b.mat !== 'torch') continue;
+    if (b.world && b.world !== state.world) continue;
+    const lx = b.x, ly = b.y + 0.1, lz = b.z;
+    const ddx = lx - eye[0], ddy = ly - eye[1], ddz = lz - eye[2];
+    torchCand.push({ x: lx, y: ly, z: lz, d2: ddx * ddx + ddy * ddy + ddz * ddz });
+  }
+  torchCand.sort((a, b) => a.d2 - b.d2);
+  const torchN = Math.min(q.lights, torchCand.length);
+  torchLightFlat.fill(0);
+  for (let i = 0; i < torchN; i++) {
+    torchLightFlat[i * 3] = torchCand[i].x;
+    torchLightFlat[i * 3 + 1] = torchCand[i].y;
+    torchLightFlat[i * 3 + 2] = torchCand[i].z;
+  }
+  lastTorchN = torchN;
+  gl.uniform1i(mainLoc.uTorchCount, torchN);
+  gl.uniform3fv(mainLoc.uTorchPos, torchLightFlat);
+  gl.uniform1f(mainLoc.uTorchRange, TORCH_LIGHT_RANGE);
+  gl.uniform1f(mainLoc.uTorchPower, 0.35 + 0.9 * cur.windowGlow);
 
   drawMesh(worldMesh, IDENTITY, {});
   if (MC.built && state.world === 'mc') {
@@ -5279,11 +5363,13 @@ function render(time) {
     drawMesh(c.mesh, M4.model(px, y, pz, -c.angle * 0.5, c.scale), {});
   }
 
-  for (const c of cloudSea) {
-    const y = c.y + Math.sin(time * c.bobFreq + c.phase) * c.bobAmp;
-    const px = Math.cos(c.angle) * c.radius;
-    const pz = Math.sin(c.angle) * c.radius;
-    drawMesh(c.mesh, M4.model(px, y, pz, -c.angle * 0.5, c.scale), {});
+  if (q.effects) {
+    for (const c of cloudSea) {
+      const y = c.y + Math.sin(time * c.bobFreq + c.phase) * c.bobAmp;
+      const px = Math.cos(c.angle) * c.radius;
+      const pz = Math.sin(c.angle) * c.radius;
+      drawMesh(c.mesh, M4.model(px, y, pz, -c.angle * 0.5, c.scale), {});
+    }
   }
 
   {
@@ -5294,7 +5380,7 @@ function render(time) {
   }
 
   // 白天与晨昏：盘旋的飞鸟和花丛边的蝴蝶
-  if (cur.stars < 0.58) {
+  if (q.effects && cur.stars < 0.58) {
     for (const b of birds) {
       const a = b.phase + time * b.speed;
       const px = Math.cos(a) * b.radius;
@@ -5313,7 +5399,7 @@ function render(time) {
   }
 
   // 黄昏之后：池塘、树丛与屋前的萤火虫
-  if (cur.stars > 0.3) {
+  if (q.effects && cur.stars > 0.3) {
     for (const f of fireflies) {
       const a = time * f.speed + f.phase;
       const px = f.x + Math.cos(a) * f.amp;
@@ -5336,19 +5422,21 @@ function render(time) {
   drawMesh(pondFlowMesh, IDENTITY, { flow: true, alpha: 0.5 });
   drawMesh(pondWallMesh, IDENTITY, { alpha: 0.9 });
 
-  for (const m of mist) {
-    const py = m.y + Math.sin(time * 0.7 + m.phase) * 0.08;
-    const px = m.x + Math.cos(time * 0.4 + m.phase) * 0.08;
-    drawMesh(puffMesh, M4.model(px, py, m.z, time * 0.05 + m.phase, m.s), { alpha: 0.42 });
-  }
+  if (q.effects) {
+    for (const m of mist) {
+      const py = m.y + Math.sin(time * 0.7 + m.phase) * 0.08;
+      const px = m.x + Math.cos(time * 0.4 + m.phase) * 0.08;
+      drawMesh(puffMesh, M4.model(px, py, m.z, time * 0.05 + m.phase, m.s), { alpha: 0.42 });
+    }
 
-  for (const s of smoke) {
-    const f = (time * 0.24 + s.offset) % 1;
-    const py = cottage.chimneyTop[1] + f * 1.15;
-    const px = cottage.chimneyTop[0] + Math.sin(f * 5 + s.offset * 9) * 0.1 + f * 0.2;
-    const pz = cottage.chimneyTop[2] + Math.cos(f * 4 + s.offset * 7) * 0.08 - f * 0.12;
-    const sc = 0.1 + f * 0.14;
-    drawMesh(puffMesh, M4.model(px, py, pz, f * 2 + s.offset, sc), { alpha: 0.34 * (1 - f) });
+    for (const s of smoke) {
+      const f = (time * 0.24 + s.offset) % 1;
+      const py = cottage.chimneyTop[1] + f * 1.15;
+      const px = cottage.chimneyTop[0] + Math.sin(f * 5 + s.offset * 9) * 0.1 + f * 0.2;
+      const pz = cottage.chimneyTop[2] + Math.cos(f * 4 + s.offset * 7) * 0.08 - f * 0.12;
+      const sc = 0.1 + f * 0.14;
+      drawMesh(puffMesh, M4.model(px, py, pz, f * 2 + s.offset, sc), { alpha: 0.34 * (1 - f) });
+    }
   }
 
   // 挖矿碎块
@@ -5473,11 +5561,31 @@ function advance(dt) {
 }
 
 function frame(now) {
+  requestAnimationFrame(frame);
   if (!last) last = now;
+  // 帧率上限：超过设置就跳帧（屏幕本身刷新率更低时，自然按设备上限跑）
+  if (settings.fps > 0) {
+    const interval = 1000 / settings.fps;
+    if (fpsLastDraw && now - fpsLastDraw < interval * 0.9) return;
+  }
+  fpsLastDraw = now;
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
+
+  // 实际帧率统计（每 0.5 秒刷新一次显示）
+  if (fpsLast) {
+    const fd = now - fpsLast;
+    if (fd > 0 && fd < 500) { fpsCount++; fpsTime += fd; }
+  }
+  fpsLast = now;
+  if (fpsTime >= 500) {
+    fpsValue = Math.round((fpsCount * 1000) / fpsTime);
+    fpsCount = 0;
+    fpsTime = 0;
+    updateFpsUI();
+  }
 
   advance(dt);
 
@@ -5489,8 +5597,6 @@ function frame(now) {
   render(elapsed);
 
   if (!canvas.classList.contains('ready')) canvas.classList.add('ready');
-
-  requestAnimationFrame(frame);
 }
 
 /* ---------- 主界面 · 用户绑定 · 存档槽 ---------- */
@@ -5725,6 +5831,162 @@ function closeCreativePanel() {
   if (sw) sw.addEventListener('click', () => { swordCrafted = true; swordChip.hidden = false; toast('已解锁木剑 🗡'); });
   if (pk) pk.addEventListener('click', () => { pickUpgraded = true; toast('已解锁坚镐 ⛏'); });
 }
+
+/* ---------- 设置面板：帧率上限 / 画质 / 视野 / 灵敏度 / 显示帧率 ---------- */
+const settingsPanel = document.getElementById('settingsPanel');
+const settingsBtn = document.getElementById('settingsBtn');
+const settingsCloseBtn = document.getElementById('settingsCloseBtn');
+const fpsChipsEl = document.getElementById('fpsChips');
+const qualityChipsEl = document.getElementById('qualityChips');
+const fovRangeEl = document.getElementById('fovRange');
+const sensRangeEl = document.getElementById('sensRange');
+const fovValEl = document.getElementById('fovVal');
+const sensValEl = document.getElementById('sensVal');
+const showFpsBtn = document.getElementById('showFpsBtn');
+const fpsChipEl = document.getElementById('fpsChip');
+const fpsNowEl = document.getElementById('fpsNow');
+const fpsNoteEl = document.getElementById('fpsNote');
+const qualityNoteEl = document.getElementById('qualityNote');
+let hzProbeStarted = false;
+let settingsSaveTimer = 0;
+
+function saveSettings() {
+  try { myStore.set('settings', { ...settings }); } catch (err) { /* ignore */ }
+}
+
+function settingsNoteText() {
+  if (settings.quality === 'low') return '轻量：降低渲染分辨率并关闭额外特效，帧率更高';
+  if (settings.quality === 'high') return '高清：高分辨率渲染，画面最清晰（更耗电）';
+  return '标准：平衡画面和帧率（推荐）';
+}
+
+function syncSettingsUI() {
+  if (fpsChipsEl) {
+    for (const b of fpsChipsEl.querySelectorAll('[data-fps]')) b.classList.toggle('on', Number(b.dataset.fps) === Number(settings.fps));
+  }
+  if (qualityChipsEl) {
+    for (const b of qualityChipsEl.querySelectorAll('[data-q]')) b.classList.toggle('on', b.dataset.q === settings.quality);
+  }
+  if (fovRangeEl) fovRangeEl.value = String(settings.fov);
+  if (sensRangeEl) sensRangeEl.value = String(settings.sens);
+  if (fovValEl) fovValEl.textContent = settings.fov + '°';
+  if (sensValEl) sensValEl.textContent = Number(settings.sens).toFixed(1) + '×';
+  if (showFpsBtn) showFpsBtn.textContent = settings.showFps ? '开启' : '关闭';
+  if (qualityNoteEl) qualityNoteEl.textContent = settingsNoteText();
+  if (fpsNoteEl) {
+    const hz = displayHzReady ? ('本机屏幕约 ' + displayHz + 'Hz') : '本机屏幕刷新率检测中…';
+    const over = displayHzReady && settings.fps > displayHz ? ' · 超过屏幕上限时按设备最高帧率运行' : '';
+    fpsNoteEl.textContent = hz + ' · 帧率上限 ' + settings.fps + '帧' + over;
+  }
+  updateFpsUI();
+}
+
+function updateFpsUI() {
+  if (fpsChipEl) {
+    fpsChipEl.hidden = !settings.showFps;
+    if (settings.showFps) fpsChipEl.textContent = (fpsValue || '--') + ' FPS';
+  }
+  if (fpsNowEl && settingsPanel && !settingsPanel.hidden) fpsNowEl.textContent = (fpsValue || '--') + ' FPS';
+}
+
+function settingsChanged(save) {
+  syncSettingsUI();
+  if (save) {
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = setTimeout(saveSettings, 150);
+  }
+}
+
+function applySettings(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const next = { ...SETTINGS_DEFAULT };
+  if (FPS_OPTIONS.indexOf(Number(s.fps)) >= 0) next.fps = Number(s.fps);
+  if (s.quality === 'low' || s.quality === 'normal' || s.quality === 'high') next.quality = s.quality;
+  if (Number.isFinite(Number(s.fov))) next.fov = Math.max(60, Math.min(100, Math.round(Number(s.fov) / 5) * 5));
+  if (Number.isFinite(Number(s.sens))) next.sens = Math.max(0.4, Math.min(2, Math.round(Number(s.sens) * 10) / 10));
+  next.showFps = !!s.showFps;
+  if (next.quality !== settings.quality || next.fps !== settings.fps) {
+    fpsLastDraw = 0;
+    fpsCount = 0;
+    fpsTime = 0;
+    fpsLast = 0;
+  }
+  settings = next;
+  resizePending = true;
+  try { resize(); } catch (err) { /* ignore */ }
+  syncSettingsUI();
+}
+
+function startDisplayHzProbe() {
+  if (hzProbeStarted) return;
+  hzProbeStarted = true;
+  const snap = [30, 60, 90, 120, 144, 165, 185, 240];
+  const samples = [];
+  let prev = 0;
+  const tick = (now) => {
+    if (prev) {
+      const d = now - prev;
+      if (d > 2 && d < 60) samples.push(d);
+    }
+    prev = now;
+    if (samples.length < 40) { requestAnimationFrame(tick); return; }
+    samples.sort((a, b) => a - b);
+    const med = samples[Math.floor(samples.length / 2)];
+    const raw = 1000 / med;
+    let best = snap[0];
+    for (const c of snap) if (Math.abs(c - raw) < Math.abs(best - raw)) best = c;
+    displayHz = Math.abs(best - raw) <= best * 0.15 ? best : Math.round(raw);
+    displayHzReady = true;
+    syncSettingsUI();
+  };
+  requestAnimationFrame(tick);
+}
+
+if (settingsBtn) settingsBtn.addEventListener('click', () => {
+  if (settingsPanel) settingsPanel.hidden = false;
+  syncSettingsUI();
+  if (!displayHzReady) startDisplayHzProbe();
+});
+if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', () => { if (settingsPanel) settingsPanel.hidden = true; });
+if (fpsChipsEl) fpsChipsEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fps]');
+  if (!b) return;
+  settings.fps = Number(b.dataset.fps);
+  fpsLastDraw = 0;
+  fpsCount = 0;
+  fpsTime = 0;
+  fpsLast = 0;
+  fpsValue = 0;
+  sfx('click');
+  settingsChanged(true);
+});
+if (qualityChipsEl) qualityChipsEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-q]');
+  if (!b || settings.quality === b.dataset.q) return;
+  settings.quality = b.dataset.q;
+  resizePending = true;
+  try { resize(); } catch (err) { /* ignore */ }
+  sfx('click');
+  settingsChanged(true);
+});
+if (fovRangeEl) {
+  fovRangeEl.addEventListener('input', () => {
+    settings.fov = Math.max(60, Math.min(100, Number(fovRangeEl.value) || 80));
+    settingsChanged(false);
+  });
+  fovRangeEl.addEventListener('change', () => { settingsChanged(true); });
+}
+if (sensRangeEl) {
+  sensRangeEl.addEventListener('input', () => {
+    settings.sens = Math.max(0.4, Math.min(2, Number(sensRangeEl.value) || 1));
+    settingsChanged(false);
+  });
+  sensRangeEl.addEventListener('change', () => { settingsChanged(true); });
+}
+if (showFpsBtn) showFpsBtn.addEventListener('click', () => {
+  settings.showFps = !settings.showFps;
+  settingsChanged(true);
+});
 
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
@@ -6106,6 +6368,16 @@ window.__isle = {
   attackSwing,
   get atkCd() { return atkCd; },
   get satiety() { return satiety; },
+  get hungerCallN() { return hungerCallN; },
+  get settings() { return { ...settings }; },
+  applySettings,
+  get fpsValue() { return fpsValue; },
+  get displayHzInfo() { return { hz: displayHz, ready: displayHzReady }; },
+  get qualityInfo() { return qualityPreset(); },
+  get torchLights() { return Array.from(torchLightFlat.slice(0, lastTorchN * 3)); },
+  get settingsOpen() { return !!(settingsPanel && !settingsPanel.hidden); },
+  get fpsChip() { return fpsChipEl ? { hidden: fpsChipEl.hidden, text: fpsChipEl.textContent } : null; },
+  startDisplayHzProbe,
   setDevMode,
   beginDevSave,
   closeDevMode,
@@ -6167,6 +6439,7 @@ window.__isle = {
   clearZombies,
   zombieTick,
   zombieInSafeHouse,
+  torchLitAt: (x, z) => torchLitAt(x, z),
   get zombies() { return zombies.map((q) => ({ x: q.x, z: q.z, hp: q.hp })); },
   get inHouse() { return inHouse(); },
   get orbitDbg() { return orbitDbg; },
