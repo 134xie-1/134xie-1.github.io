@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=47';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=47';
+import { mqttConnect, ntfyConnect } from './net.js?v=48';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=48';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -770,22 +770,36 @@ function buildCottage() {
     lbox(-0.55, 0.255, -0.2, -0.17, 0.263, -0.18, FABRIC2);
     lbox(-0.53, 0.29, -0.2, -0.45, 0.325, -0.135, hex('#f8f2e4'));
 
-    // 桌子：桌布、餐盘、面包、水果、茶壶、蜡烛、小花瓶
+    // 桌子：桌布 + 电脑（显示器 / 键盘 / 鼠标）+ 早餐盘子
     lbox(0.16, 0.245, -0.42, 0.51, 0.25, -0.17, hex('#dfe9e4'));
-    lbox(0.28, 0.25, -0.245, 0.4, 0.26, -0.175, hex('#f2ecdd'));
-    lbox(0.295, 0.26, -0.235, 0.385, 0.275, -0.185, hex('#e6dcc6'));
-    lbox(0.31, 0.275, -0.228, 0.37, 0.305, -0.19, hex('#d9a441'));
-    lbox(0.375, 0.275, -0.225, 0.4, 0.302, -0.2, hex('#d9534f'));
-    lbox(0.43, 0.25, -0.415, 0.5, 0.33, -0.345, hex('#8a9a9e'));
-    lbox(0.49, 0.255, -0.385, 0.515, 0.29, -0.365, hex('#a8b6b9'));
-    lbox(0.455, 0.33, -0.395, 0.48, 0.35, -0.365, DARK2);
-    lbox(0.27, 0.25, -0.335, 0.295, 0.285, -0.31, hex('#d8d2c6'));
-    lbox(0.245, 0.25, -0.225, 0.27, 0.295, -0.2, hex('#f3e6c4'));
-    lbox(0.249, 0.295, -0.221, 0.266, 0.318, -0.204, hex('#ffcf6b'));
-    lbox(0.485, 0.25, -0.24, 0.515, 0.3, -0.21, hex('#b0603f'));
-    lbox(0.495, 0.3, -0.228, 0.506, 0.37, -0.217, LEAF);
-    lbox(0.472, 0.36, -0.242, 0.498, 0.39, -0.216, hex('#f4f0e4'));
-    lbox(0.5, 0.365, -0.234, 0.525, 0.395, -0.208, hex('#e88aa0'));
+    // 显示器外壳、边框、屏幕
+    lbox(0.32, 0.28, -0.445, 0.5, 0.45, -0.427, hex('#2e3440'));
+    lbox(0.333, 0.292, -0.427, 0.487, 0.44, -0.42, hex('#1b222c'));
+    lbox(0.34, 0.30, -0.42, 0.48, 0.43, -0.414, hex('#6fc6e8'));
+    // 支架和底座
+    lbox(0.395, 0.252, -0.425, 0.425, 0.30, -0.398, hex('#3a3f47'));
+    lbox(0.35, 0.245, -0.43, 0.47, 0.253, -0.36, hex('#2e3440'));
+    // 屏幕里的像素草方块 + 文字行
+    lbox(0.37, 0.385, -0.413, 0.45, 0.41, -0.407, hex('#6fcf5a'));
+    lbox(0.37, 0.35, -0.413, 0.45, 0.385, -0.407, hex('#9a6a3f'));
+    lbox(0.38, 0.393, -0.407, 0.4, 0.408, -0.403, hex('#a5e88a'));
+    lbox(0.415, 0.365, -0.407, 0.435, 0.385, -0.403, hex('#b58354'));
+    lbox(0.35, 0.338, -0.413, 0.465, 0.344, -0.407, hex('#eaf6fb'));
+    lbox(0.35, 0.326, -0.413, 0.43, 0.332, -0.407, hex('#cfe8f2'));
+    lbox(0.35, 0.314, -0.413, 0.445, 0.32, -0.407, hex('#cfe8f2'));
+    // 键盘和鼠标
+    lbox(0.32, 0.25, -0.35, 0.49, 0.256, -0.27, hex('#3a3f47'));
+    lbox(0.33, 0.256, -0.343, 0.48, 0.259, -0.334, hex('#aab3bd'));
+    lbox(0.33, 0.256, -0.329, 0.48, 0.259, -0.32, hex('#9aa3ad'));
+    lbox(0.33, 0.256, -0.315, 0.48, 0.259, -0.306, hex('#aab3bd'));
+    lbox(0.36, 0.256, -0.30, 0.45, 0.259, -0.284, hex('#7f8892'));
+    lbox(0.26, 0.25, -0.335, 0.305, 0.264, -0.29, hex('#4a5058'));
+    lbox(0.275, 0.264, -0.325, 0.29, 0.268, -0.305, hex('#8a94a0'));
+    // 盘子、面包、水果
+    lbox(0.33, 0.25, -0.25, 0.45, 0.26, -0.175, hex('#f2ecdd'));
+    lbox(0.345, 0.26, -0.24, 0.435, 0.275, -0.185, hex('#e6dcc6'));
+    lbox(0.355, 0.275, -0.232, 0.41, 0.305, -0.195, hex('#d9a441'));
+    lbox(0.415, 0.275, -0.228, 0.44, 0.302, -0.2, hex('#d9534f'));
 
     // 后墙：床头装饰画
     lbox(-0.52, 0.5, -0.46, -0.22, 0.68, -0.445, WOOD2);
@@ -865,6 +879,9 @@ function buildCottage() {
   gb.quad(P(0.22, 0.3, 0.459), P(0.48, 0.3, 0.459), P(0.48, 0.58, 0.459), P(0.22, 0.58, 0.459), GLOW);
   gb.quad(P(0.599, 0.3, -0.12), P(0.599, 0.3, 0.16), P(0.599, 0.58, 0.16), P(0.599, 0.58, -0.12), GLOW);
   gb.quad(P(-0.599, 0.3, 0.16), P(-0.599, 0.3, -0.12), P(-0.599, 0.58, -0.12), P(-0.599, 0.58, 0.16), GLOW);
+
+  // 桌上的电脑屏幕（夜里也发光）
+  gb.quad(P(0.343, 0.303, -0.4135), P(0.477, 0.303, -0.4135), P(0.477, 0.427, -0.4135), P(0.343, 0.427, -0.4135), hex('#9fe4ff'));
 
   // 正面窗框与十字窗棂
   wb.quad(P(0.336, 0.3, 0.492), P(0.364, 0.3, 0.492), P(0.364, 0.58, 0.492), P(0.336, 0.58, 0.492), WOOD);
@@ -2124,6 +2141,13 @@ let fireOn = false;
 let flowerCount = 0;
 let sleepAnim = null;
 let journalOpen = false;
+// 坐在凳子上 / 电脑里的我的世界
+let sitting = false;
+let pcMc = false;
+let pcPageOpen = false;
+let pcReturn = null;
+let pcFsRequested = false;
+let pcEntering = false;
 
 /* ---------- player + collision ---------- */
 
@@ -2326,6 +2350,7 @@ function showHint(text) {
 
 let enteredFirst = false;
 function setMode(m) {
+  if (m !== 'first' && sitting) standUpFromStool(true);
   state.mode = m;
   const fp = m === 'first';
   if (fp && journalOpen) closeJournal();
@@ -2625,6 +2650,8 @@ stickEl.addEventListener('lostpointercapture', endStick);
 /* ---------- jump + keyboard ---------- */
 
 function doJump() {
+  if (pcPageOpen) return;
+  if (sitting) { standUpFromStool(); return; }
   if (state.mode !== 'first' || !player.grounded) return;
   player.velY = 2.35;
   player.grounded = false;
@@ -2775,6 +2802,110 @@ function treeInFront() {
   return best;
 }
 
+/* ---------- 凳子、电脑与电脑里的「我的世界」 ---------- */
+const STOOL_POS = houseToWorld(0.34, 0.08);
+const STOOL_STAND = houseToWorld(0.34, 0.30);
+const COMPUTER_POS = houseToWorld(0.41, -0.42);
+const SIT_YAW = Math.atan2(COMPUTER_POS.x - STOOL_POS.x, -(COMPUTER_POS.z - STOOL_POS.z));
+const SIT_PITCH = 0.16;
+
+function sitOnStool(quiet) {
+  if (state.world !== 'isle' || pcMc) return;
+  closeComputerPage();
+  sitting = true;
+  player.x = STOOL_POS.x;
+  player.z = STOOL_POS.z;
+  player.ground = HOUSE_FLOOR_Y;
+  player.jumpY = 0;
+  player.velY = 0;
+  player.grounded = true;
+  player.yaw = SIT_YAW;
+  player.pitch = SIT_PITCH;
+  player.moving = false;
+  player.swimming = false;
+  closeBag();
+  if (!quiet) {
+    sfx('land');
+    toast('你坐在了凳子上 · 点「使用」打开电脑');
+  }
+}
+function standUpFromStool(quiet) {
+  if (!sitting) return;
+  sitting = false;
+  closeComputerPage();
+  player.x = STOOL_STAND.x;
+  player.z = STOOL_STAND.z;
+  player.ground = HOUSE_FLOOR_Y;
+  player.jumpY = 0;
+  player.velY = 0;
+  player.grounded = true;
+  if (!quiet) { sfx('step'); toast('站了起来'); }
+}
+function openComputerPage() {
+  if (!sitting || pcMc || state.world !== 'isle') return;
+  pcPageOpen = true;
+  const pg = document.getElementById('pcPage');
+  if (pg) pg.hidden = false;
+  hideHint();
+  sfx('click');
+}
+function closeComputerPage() {
+  pcPageOpen = false;
+  const pg = document.getElementById('pcPage');
+  if (pg) pg.hidden = true;
+}
+async function enterComputerMc() {
+  if (pcMc || pcEntering || state.world === 'mc' || !sitting) return;
+  pcEntering = true;
+  closeComputerPage();
+  closeBag();
+  closeCraftPanel();
+  pcReturn = { slot: activeSlot };
+  if (activeSlot >= 0 || activeSlot === DEV_SLOT) {
+    try { await saveToSlot(activeSlot, true); } catch (err) { /* ignore */ }
+  }
+  pcEntering = false;
+  activeSlot = -1;
+  sitting = false;
+  pcMc = true;
+  document.body.classList.add('pc-mc');
+  const eb = document.getElementById('pcExitBtn');
+  if (eb) eb.hidden = false;
+  setWorld('mc', true);
+  if (state.mode !== 'first') setMode('first');
+  pcFsRequested = false;
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      pcFsRequested = true;
+      const r = document.documentElement.requestFullscreen();
+      if (r && r.catch) r.catch(() => { pcFsRequested = false; });
+    }
+  } catch (err) { pcFsRequested = false; }
+  sfx('click');
+  toast('进入我的世界 · 点顶部的「退出」回浮空岛');
+}
+async function exitComputerMc() {
+  if (!pcMc) return;
+  pcMc = false;
+  document.body.classList.remove('pc-mc');
+  const eb = document.getElementById('pcExitBtn');
+  if (eb) eb.hidden = true;
+  setWorld('isle', true);
+  if (state.mode !== 'first') setMode('first');
+  sitOnStool(true);
+  if (pcReturn && Number.isInteger(pcReturn.slot)) activeSlot = pcReturn.slot;
+  pcReturn = null;
+  if (pcFsRequested && document.fullscreenElement && document.exitFullscreen) {
+    try { const r = document.exitFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* ignore */ }
+  }
+  pcFsRequested = false;
+  sfx('click');
+  toast('退出电脑，回到浮空岛的凳子上');
+  if (activeSlot >= 0 || activeSlot === DEV_SLOT) {
+    try { await saveToSlot(activeSlot, true); } catch (err) { /* ignore */ }
+  }
+}
+
 const INTERACTABLES = [
   {
     x: doorHingeW.x, z: doorHingeW.z, r: 0.9,
@@ -2787,6 +2918,7 @@ const INTERACTABLES = [
   },
   { x: lampW.x, z: lampW.z, r: 1.15, zone: inHouse, label: () => (lampOn ? '熄灭提灯' : '点亮提灯'), act: toggleLamp },
   { x: bedW.x, z: bedW.z, r: 1.15, zone: inHouse, label: () => '小睡片刻', act: doSleep },
+  { x: STOOL_POS.x, z: STOOL_POS.z, r: 0.95, zone: () => inHouse() && !sitting && !pcMc, label: () => '坐下', act: sitOnStool },
   { x: FIRE.x, z: FIRE.z, r: 1.25, zone: () => !inHouse(), label: () => (fireOn ? '扑灭火堆' : '点燃篝火'), act: toggleFire },
 ];
 flowerMeshes.forEach((f, i) => {
@@ -2825,11 +2957,16 @@ function updateAttackLabel() {
   attackLabel.textContent = blk ? '挖掘' : '攻击';
 }
 function updatePrompt() {
-  if (state.mode !== 'first' || sleepAnim || journalOpen) {
+  if (state.mode !== 'first' || sleepAnim || journalOpen || pcPageOpen) {
     setPrompt(null);
     return;
   }
   updateAttackLabel();
+  // 坐在凳子上：使用键变成「打开电脑」
+  if (sitting && state.world === 'isle') {
+    setPrompt({ label: () => '打开电脑', act: openComputerPage });
+    return;
+  }
   // 看着箱子 → 打开箱子
   if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'chest' && curTool !== 'build') {
     setPrompt({ label: () => '打开箱子', act: () => openChest(targetedBlock) });
@@ -2874,12 +3011,13 @@ function updatePrompt() {
   }
 }
 function trigger() {
+  if (pcPageOpen) return;
   if (promptTarget) { promptTarget.act(); return; }
   if (curTool === 'build') tryPlace();
 }
 // ---- 我的世界式操作：左键攻击/挖掘（按住连续），右键使用/放置 ----
 function attackHit() {
-  if (state.mode !== 'first' || sleepAnim || journalOpen) return;
+  if (state.mode !== 'first' || sleepAnim || journalOpen || sitting || pcPageOpen) return;
   if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     mineSwing();
     return;
@@ -5308,6 +5446,19 @@ function updatePlayer(dt) {
     player.moving = false;
     return;
   }
+  // 坐在凳子上：不会走动；推摇杆/按方向键就站起来
+  if (sitting) {
+    player.moving = false;
+    player.swimming = false;
+    if (pcPageOpen) return;
+    let sx = stick.x, sy = -stick.y;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) sy += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) sy -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) sx += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) sx -= 1;
+    if (Math.hypot(sx, sy) > 0.35) standUpFromStool();
+    return;
+  }
   const depth = waterDepthAt(player.x, player.z);
   const wasSwimming = player.swimming;
   player.swimming = depth > 0.3;
@@ -5451,7 +5602,8 @@ function render(time) {
     // 游泳时身体浮在水面，睡觉时慢慢躺下
     const swimSink = player.swimming ? Math.max(0, waterDepthAt(player.x, player.z) - 0.3) : 0;
     const sleepLay = sleepAnim ? 0.32 * Math.sin(Math.min(1, sleepAnim.t / 1.8) * Math.PI) : 0;
-    const eyeY = player.ground + EYE - swimSink - sleepLay + player.jumpY + bob;
+    const sitDrop = sitting ? 0.19 : 0;
+    const eyeY = player.ground + EYE - sitDrop - swimSink - sleepLay + player.jumpY + bob;
     eye = [player.x, eyeY, player.z];
     const shk = pvp.shake > 0 ? pvp.shake * 2.4 : 0;
     const pYaw = player.yaw + (Math.random() - 0.5) * shk;
@@ -6435,6 +6587,19 @@ if (showFpsBtn) showFpsBtn.addEventListener('click', () => {
   settingsChanged(true);
 });
 
+/* ---------- 小屋电脑页面 / 退出按钮 ---------- */
+{
+  const pcEnterBtn = document.getElementById('pcEnterBtn');
+  const pcPageClose = document.getElementById('pcPageClose');
+  const pcExitBtn = document.getElementById('pcExitBtn');
+  if (pcEnterBtn) pcEnterBtn.addEventListener('click', () => { enterComputerMc(); });
+  if (pcPageClose) pcPageClose.addEventListener('click', () => { closeComputerPage(); });
+  if (pcExitBtn) pcExitBtn.addEventListener('click', () => { exitComputerMc(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && pcPageOpen) closeComputerPage();
+  });
+}
+
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
 }
@@ -6679,6 +6844,8 @@ async function renderSlots() {
 }
 
 function openMenu() {
+  if (pcMc) return;
+  if (sitting) standUpFromStool(true);
   menuWorld = state.world;
   renderDevUI();
   renderGameCards();
@@ -6763,6 +6930,17 @@ window.__isle = {
     autoBtn.setAttribute('aria-pressed', String(autoOrbit));
   },
   trigger,
+  sitOnStool,
+  standUpFromStool,
+  openComputerPage,
+  closeComputerPage,
+  enterComputerMc,
+  exitComputerMc,
+  get sitting() { return sitting; },
+  get pcMc() { return pcMc; },
+  get pcPageOpen() { return pcPageOpen; },
+  get stoolPos() { return { x: STOOL_POS.x, z: STOOL_POS.z, yaw: SIT_YAW, pitch: SIT_PITCH, standX: STOOL_STAND.x, standZ: STOOL_STAND.z }; },
+  get computerPos() { return { x: COMPUTER_POS.x, z: COMPUTER_POS.z }; },
   chopTree,
   get trees() { return TREES.map((tr) => ({ x: tr.x, z: tr.z, s: tr.s, alive: tr.alive, respawnIn: tr.respawnAt ? Math.round(tr.respawnAt - performance.now()) : 0 })); },
   get treeMeshCount() { return treeMesh ? treeMesh.count : 0; },
