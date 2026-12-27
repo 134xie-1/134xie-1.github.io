@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=42';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=42';
+import { mqttConnect, ntfyConnect } from './net.js?v=43';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=43';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2524,6 +2524,11 @@ function updatePrompt() {
     setPrompt({ label: () => '打开箱子', act: () => openChest(targetedBlock) });
     return;
   }
+  // 看着放置的工作台 → 使用工作台（打开完整合成）
+  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'workbench' && curTool !== 'build') {
+    setPrompt({ label: () => '使用工作台', act: () => openCraftPanel() });
+    return;
+  }
   // 我的世界世界没有门/花这些可交互物，使用按钮隐藏
   if (state.world === 'mc') {
     setPrompt(null);
@@ -2886,7 +2891,7 @@ function netHandleMessage(topic, payload) {
     if (msg.hp <= 0) {
       if (b.alive) spawnShards(b, 10);
       b.alive = false;
-      b.respawnAt = performance.now() + 30000;
+      b.respawnAt = (b.quarry && !b.mc && b.world !== 'mc') ? performance.now() + 30000 : 0;
     } else {
       b.hp = msg.hp;
       b.dmg = msg.dmg || 0;
@@ -2895,7 +2900,7 @@ function netHandleMessage(topic, payload) {
     if (b.mc) mcDirty = true;
   } else if (msg.t === 'place') {
     if (!msg.mat || !BLOCK_MATS[msg.mat]) return;
-    if (state.world === 'mc' && msg.mat !== 'torch' && Math.abs(msg.x) <= MC.half + BLOCK && Math.abs(msg.z) <= MC.half + BLOCK && msg.y > MC.baseY - BLOCK) {
+    if (state.world === 'mc' && msg.mat !== 'torch' && msg.mat !== 'chest' && msg.mat !== 'workbench' && Math.abs(msg.x) <= MC.half + BLOCK && Math.abs(msg.z) <= MC.half + BLOCK && msg.y > MC.baseY - BLOCK) {
       const q = mcBlockAt(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK));
       if (q && q.alive) return;
       mcPush(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK), msg.mat, false);
@@ -3143,12 +3148,13 @@ const BLOCK_MATS = {
   plankfull: { color: '#a97c50', hp: 2, tool: 'axe', drop: 'wood', label: '完整木板', place: true },
   plankslab: { color: '#b98a5c', hp: 1, tool: 'axe', drop: 'wood', label: '台阶木板', place: true },
   torch: { color: '#ffb85e', hp: 1, tool: null, drop: 'torch', label: '火把', place: true },
+  workbench: { color: '#a97c50', hp: 4, tool: 'axe', drop: 'workbench', label: '工作台', place: true },
   pillar: { color: '#a89f92', hp: -1, tool: null, drop: null, label: '', place: false },
 };
 const QUARRY = { x: -4.2, z: -3.2 };
 const ARENA = { x: 3.5, z: -2.8, r: 1.7 };
 const blocks = [];
-const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0, apple: 0, mushroom: 0, rotten: 0, bread: 0, meat: 0, chest: 0 };
+const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0, apple: 0, mushroom: 0, rotten: 0, bread: 0, meat: 0, chest: 0, workbench: 0 };
 const PLACE_ORDER = ['stone', 'wood', 'moss', 'plankfull', 'plankslab', 'torch'];
 // 方块顶/底高度（台阶木板是半格高：顶在方块中心）
 function blockTopY(b) { return b.mat === 'plankslab' ? b.y : b.y + BLOCK * 0.5; }
@@ -3168,6 +3174,7 @@ const ITEMS = {
   bread: { name: '面包', icon: '🍞', food: 35 },
   meat: { name: '烤肉', icon: '🍖', food: 45 },
   chest: { name: '箱子', icon: '📦', place: 'chest' },
+  workbench: { name: '工作台', icon: '🛠', place: 'workbench' },
 };
 const STACK_MAX = 64;
 const HOT_SIZE = 9;
@@ -3293,6 +3300,7 @@ function bagRender() {
       + '</button>';
   }
   bagHot.innerHTML = h;
+  bagCraftRender();
 }
 function openBag() {
   if (journalOpen) return;
@@ -3660,6 +3668,7 @@ for (const k of Object.keys(BLOCK_MATS)) {
   if (k === 'plankslab') matMeshes[k] = uploadRaw(makeCubeColored(BLOCK_MATS[k].color, true));
   else if (k === 'torch') matMeshes[k] = uploadRaw(makeTorchMesh());
   else if (k === 'chest') matMeshes[k] = uploadRaw(makeChestMesh());
+  else if (k === 'workbench') matMeshes[k] = uploadRaw(makeWorkbenchMesh());
   else matMeshes[k] = uploadRaw(makeCubeColored(BLOCK_MATS[k].color));
 }
 
@@ -3777,7 +3786,8 @@ function placeBlocks() {
   const baseY = (bx, bz) => terrainY(bx, bz) + BLOCK * 0.5 + 0.02;
   const add = (ix, iz, ly, mat) => {
     const bx = qx + ix * BLOCK, bz = qz + iz * BLOCK;
-    pushBlock({ x: bx, y: baseY(bx, bz) + ly * BLOCK, z: bz, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0 });
+    // quarry: true 标记矿区的原始方块（只有这些被挖掉后可以重新刷新）
+    pushBlock({ x: bx, y: baseY(bx, bz) + ly * BLOCK, z: bz, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0, quarry: true });
   };
   for (let ix = -2; ix <= 2; ix++) for (let iz = -2; iz <= 1; iz++) add(ix, iz, 0, 'stone');
   for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) add(ix, iz, 1, (ix === 0 && iz === 0) ? 'ore' : 'stone');
@@ -4337,7 +4347,7 @@ function tryPlace() {
   if (!(below && below.alive) && !(belowMc && belowMc.alive) && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   if (!creative) invTake(cost, 1);
   swingAt = performance.now();
-  if (inMc && buildMat !== 'torch' && buildMat !== 'chest') {
+  if (inMc && buildMat !== 'torch' && buildMat !== 'chest' && buildMat !== 'workbench') {
     // 放进 MC 网格（合并网格渲染）
     mcPush(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK), buildMat, false);
     mcDirty = true;
@@ -4392,6 +4402,7 @@ INTERACTABLES.push({
 const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
+  { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '可放在地上，点「使用工作台」打开完整合成' },
   { id: 'plankfull', name: '完整木板', icon: '🟤', cost: { wood: 2 }, gives: { plankfull: 2 }, desc: '一整块木地板' },
   { id: 'plankslab', name: '台阶木板', icon: '🟫', cost: { wood: 1 }, gives: { plankslab: 2 }, desc: '半格高的木台阶' },
   { id: 'bread', name: '面包', icon: '🍞', cost: { apple: 2 }, gives: { bread: 1 }, desc: '饱食度 +35' },
@@ -4400,6 +4411,44 @@ const RECIPES = [
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
 ];
+// 背包里的小工作台：只能做简单的东西（火把、普通工作台）
+const BAG_RECIPES = [
+  { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '照明约 4 米，照明范围内不刷丧尸' },
+  { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '放到地上，点「使用工作台」开完整合成' },
+];
+const bagCraftListEl = document.getElementById('bagCraftList');
+function bagCraftRender() {
+  if (!bagCraftListEl) return;
+  bagCraftListEl.innerHTML = BAG_RECIPES.map((r) => {
+    const afford = Object.keys(r.cost).every((k) => invCount(k) >= r.cost[k]);
+    return '<button class="craft-item bag-craft-item' + (afford ? '' : ' off') + '" data-bagcraft="' + r.id + '" type="button">'
+      + '<span class="craft-icon">' + r.icon + '</span>'
+      + '<span class="craft-body"><b>' + r.name + '</b><i>' + r.desc + '</i>'
+      + '<small>' + Object.keys(r.cost).map((k) => (LABEL_ICONS[k] || '') + r.cost[k]).join(' ') + '</small></span>'
+      + '</button>';
+  }).join('');
+}
+function bagCraftDo(id) {
+  const r = BAG_RECIPES.find((q) => q.id === id);
+  if (!r) return;
+  if (!creative) {
+    for (const k of Object.keys(r.cost)) {
+      if (invCount(k) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
+    }
+    for (const k of Object.keys(r.cost)) invTake(k, r.cost[k]);
+  }
+  sfx('craft');
+  if (r.gives.torch) invAdd('torch', r.gives.torch);
+  if (r.gives.workbench) invAdd('workbench', r.gives.workbench);
+  toast('做好了 ' + r.name + ' ' + r.icon);
+  bagCraftRender();
+}
+if (bagCraftListEl) {
+  bagCraftListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-bagcraft]');
+    if (btn) bagCraftDo(btn.dataset.bagcraft);
+  });
+}
 function craftRender() {
   craftList.innerHTML = RECIPES.map((r) => {
     const afford = Object.keys(r.cost).every((k) => invCount(k) >= r.cost[k]);
@@ -4430,6 +4479,7 @@ function craftDo(id) {
   }
   sfx('craft');
   if (r.gives.torch) invAdd('torch', r.gives.torch);
+  if (r.gives.workbench) invAdd('workbench', r.gives.workbench);
   if (r.gives.plankfull) invAdd('plankfull', r.gives.plankfull);
   if (r.gives.plankslab) invAdd('plankslab', r.gives.plankslab);
   for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest']) {
@@ -4513,7 +4563,8 @@ function mineSwing() {
 }
 function breakBlock(b) {
   b.alive = false;
-  b.respawnAt = (b.mc || b.world === 'mc') ? 0 : performance.now() + 30000;
+  // 只有矿区的原始方块（石头/木头/矿石/苔藓）会刷新；玩家自己放的方块挖掉就没了，普通地方也不会重复刷新
+  b.respawnAt = (!b.mc && b.quarry && b.world !== 'mc') ? performance.now() + 30000 : 0;
   if (b.mc) mcDirty = true;
   sfx('break');
   spawnShards(b, 12);
@@ -4657,7 +4708,7 @@ setInterval(() => {
   }
   const now = performance.now();
   for (const b of blocks) {
-    if (!b.alive && b.respawnAt && !b.mc && now > b.respawnAt) {
+    if (!b.alive && b.respawnAt && !b.mc && b.quarry && now > b.respawnAt) {
       b.alive = true;
       b.hp = BLOCK_MATS[b.mat].hp;
       b.dmg = 0;
@@ -5203,11 +5254,19 @@ function render(time) {
   for (const b of blocks) {
     if (!b.alive || b.mc) continue;
     if (b.world && b.world !== state.world) continue;
-    drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, b.mat === 'torch' ? BLOCK : BLOCK), b.mat === 'torch' ? { emissive: 0.9 } : {});
+    if (b.mat === 'workbench') {
+      // 放置的工作台：模型原点在底部，缩到方块大小立在地上
+      drawMesh(matMeshes.workbench, M4.model(b.x, b.y - BLOCK * 0.5 + 0.004, b.z, 0, 0.52), {});
+    } else {
+      drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, b.mat === 'torch' ? BLOCK : BLOCK), b.mat === 'torch' ? { emissive: 0.9 } : {});
+    }
   }
   drawMesh(workbenchMesh, M4.model(WORKBENCH.x, terrainY(WORKBENCH.x, WORKBENCH.z), WORKBENCH.z, 0.6, 1), {});
   if (fp && targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
-    drawMesh(matMeshes[targetedBlock.mat], M4.model(targetedBlock.x, targetedBlock.y, targetedBlock.z, 0, BLOCK * 1.08), { alpha: 0.35, emissive: 0.6 });
+    const tbm = targetedBlock.mat === 'workbench'
+      ? M4.model(targetedBlock.x, targetedBlock.y - BLOCK * 0.5 + 0.004, targetedBlock.z, 0, 0.52 * 1.06)
+      : M4.model(targetedBlock.x, targetedBlock.y, targetedBlock.z, 0, BLOCK * 1.08);
+    drawMesh(matMeshes[targetedBlock.mat], tbm, { alpha: 0.35, emissive: 0.6 });
   }
 
   // 联机：画其他玩家（不同颜色的小人，位置平滑插值，帧率无关）
@@ -6063,7 +6122,7 @@ function applySave(s) {
   inv.torch = (s.inv && s.inv.torch) || 0;
   inv.plankfull = ((s.inv && s.inv.plankfull) || 0) + ((s.inv && s.inv.plank) || 0);
   inv.plankslab = (s.inv && s.inv.plankslab) || 0;
-  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest']) inv[fk] = (s.inv && s.inv[fk]) || 0;
+  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest', 'workbench']) inv[fk] = (s.inv && s.inv[fk]) || 0;
   slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
@@ -6104,7 +6163,7 @@ function applySave(s) {
       b.alive = false;
       b.hp = full;
       b.dmg = 0;
-      b.respawnAt = performance.now() + 30000;
+      b.respawnAt = b.quarry ? performance.now() + 30000 : 0;
     } else {
       b.alive = true;
       b.hp = full;
@@ -6383,6 +6442,8 @@ window.__isle = {
   mineSwing,
   attackSwing,
   breakBlock: (i) => breakBlock(blocks[i]),
+  get quarryBlocks() { return blocks.filter((b) => b.quarry).map((b) => ({ x: b.x, y: b.y, z: b.z, mat: b.mat, alive: b.alive, respawnAt: b.respawnAt })); },
+  get placedBlocks() { return blocks.filter((b) => b.dynamic && !b.mc).map((b) => ({ x: b.x, y: b.y, z: b.z, mat: b.mat, alive: b.alive, respawnAt: b.respawnAt })); },
   pvpTakeHit,
   attackHit,
   attackSwing,
@@ -6442,6 +6503,8 @@ window.__isle = {
   get bag() { return { hot: hotSlots.map((s) => (s ? { ...s } : null)), bag: bagSlots.map((s) => (s ? { ...s } : null)) }; },
   openBag,
   closeBag,
+  bagCraftDo,
+  get bagCraftList() { return BAG_RECIPES.map((r) => ({ id: r.id, cost: r.cost, gives: r.gives })); },
   get chestOpen() { return !chestPanel.hidden; },
   get chestBlocks() { return blocks.filter((b) => b.alive && b.mat === 'chest').map((b) => ({ x: Math.round(b.x * 100) / 100, y: Math.round(b.y * 100) / 100, z: Math.round(b.z * 100) / 100, inf: !!b.infChest })); },
   rayTargetNow: () => rayTargetBlock(),
