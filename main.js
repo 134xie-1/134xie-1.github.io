@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=37';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=37';
+import { mqttConnect, ntfyConnect } from './net.js?v=38';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=38';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2502,6 +2502,11 @@ function updatePrompt() {
     return;
   }
   updateAttackLabel();
+  // 看着箱子 → 打开箱子
+  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'chest' && curTool !== 'build') {
+    setPrompt({ label: () => '打开箱子', act: () => openChest(targetedBlock) });
+    return;
+  }
   // 我的世界世界没有门/花这些可交互物，使用按钮隐藏
   if (state.world === 'mc') {
     setPrompt(null);
@@ -3117,6 +3122,7 @@ const BLOCK_MATS = {
   swamp: { color: '#4c5a3c', hp: 2, tool: null, drop: null, label: '泥地', place: false },
   swampwater: { color: '#2f6f7a', hp: -1, tool: null, drop: null, label: '水', place: false },
   bedrock: { color: '#3a3a3e', hp: -1, tool: null, drop: null, label: '基岩', place: false },
+  chest: { color: '#a87840', hp: 3, tool: 'axe', drop: 'chest', label: '箱子', place: true },
   plankfull: { color: '#a97c50', hp: 2, tool: 'axe', drop: 'wood', label: '完整木板', place: true },
   plankslab: { color: '#b98a5c', hp: 1, tool: 'axe', drop: 'wood', label: '台阶木板', place: true },
   torch: { color: '#ffb85e', hp: 1, tool: null, drop: 'torch', label: '火把', place: true },
@@ -3125,7 +3131,7 @@ const BLOCK_MATS = {
 const QUARRY = { x: -4.2, z: -3.2 };
 const ARENA = { x: 3.5, z: -2.8, r: 1.7 };
 const blocks = [];
-const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0, apple: 0, mushroom: 0, rotten: 0, bread: 0, meat: 0 };
+const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0, apple: 0, mushroom: 0, rotten: 0, bread: 0, meat: 0, chest: 0 };
 const PLACE_ORDER = ['stone', 'wood', 'moss', 'plankfull', 'plankslab', 'torch'];
 // 方块顶/底高度（台阶木板是半格高：顶在方块中心）
 function blockTopY(b) { return b.mat === 'plankslab' ? b.y : b.y + BLOCK * 0.5; }
@@ -3144,6 +3150,7 @@ const ITEMS = {
   rotten: { name: '腐肉', icon: '🥩', food: 8 },
   bread: { name: '面包', icon: '🍞', food: 35 },
   meat: { name: '烤肉', icon: '🍖', food: 45 },
+  chest: { name: '箱子', icon: '📦', place: 'chest' },
 };
 const STACK_MAX = 64;
 const HOT_SIZE = 9;
@@ -3326,6 +3333,97 @@ if (bagBtn) bagBtn.addEventListener('click', () => { if (bagPanel.hidden) openBa
 if (bagCloseBtn) bagCloseBtn.addEventListener('click', closeBag);
 if (bagGrid) bagGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) bagMoveToHot(Number(b.dataset.bag)); });
 if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) hotMoveToBag(Number(b.dataset.hot2)); });
+
+/* ---------- 箱子（64 格储物） ---------- */
+let openChestBlock = null;
+const chestPanel = document.getElementById('chestPanel');
+const chestGrid = document.getElementById('chestGrid');
+const chestInvGrid = document.getElementById('chestInvGrid');
+const chestHotGrid = document.getElementById('chestHotGrid');
+const chestCloseBtn = document.getElementById('chestCloseBtn');
+function chestSlotHTML(s, attr, i) {
+  return '<button class="bag-cell' + (s ? ' has' : '') + '" ' + attr + '="' + i + '" type="button">'
+    + (s ? ITEMS[s.id].icon + '<span class="item-n">' + (s.inf ? '∞' : s.n) + '</span>' : '') + '</button>';
+}
+function chestRender() {
+  if (!openChestBlock || !chestPanel || chestPanel.hidden) return;
+  const cs = openChestBlock.chest || (openChestBlock.chest = new Array(64).fill(null));
+  let g = '';
+  for (let i = 0; i < 64; i++) g += chestSlotHTML(cs[i], 'data-cslot', i);
+  chestGrid.innerHTML = g;
+  let b = '';
+  for (let i = 0; i < BAG_SIZE; i++) b += chestSlotHTML(bagSlots[i], 'data-cbag', i);
+  chestInvGrid.innerHTML = b;
+  let h = '';
+  for (let i = 0; i < HOT_SIZE; i++) h += chestSlotHTML(hotSlots[i], 'data-chot', i);
+  chestHotGrid.innerHTML = h;
+}
+function openChest(block) {
+  if (!block) return;
+  if (!Array.isArray(block.chest)) block.chest = new Array(64).fill(null);
+  openChestBlock = block;
+  chestPanel.hidden = false;
+  chestRender();
+  hideHint();
+}
+function closeChest() {
+  chestPanel.hidden = true;
+  openChestBlock = null;
+}
+function chestTake(i) {
+  if (!openChestBlock) return;
+  const cs = openChestBlock.chest || [];
+  const s = cs[i];
+  if (!s) return;
+  if (s.inf) {
+    // 无限食物：拿一个不减少
+    invAdd(s.id, 1);
+    chestRender();
+    return;
+  }
+  const before = invCount(s.id);
+  invAdd(s.id, s.n);
+  const added = invCount(s.id) - before;
+  if (added <= 0) { toast('背包满了'); return; }
+  if (added >= s.n) cs[i] = null;
+  else s.n -= added;
+  invSync();
+  invUIUpdate();
+  chestRender();
+}
+function chestPutFrom(arr, i) {
+  if (!openChestBlock) return;
+  if (openChestBlock.infChest) { toast('这是无限食物箱，不用往里放'); return; }
+  const s = arr[i];
+  if (!s) return;
+  const cs = openChestBlock.chest || (openChestBlock.chest = new Array(64).fill(null));
+  let left = s.n;
+  for (let k = 0; k < 64 && left > 0; k++) {
+    if (cs[k] && cs[k].id === s.id && cs[k].n < 64) {
+      const add = Math.min(64 - cs[k].n, left);
+      cs[k].n += add;
+      left -= add;
+    }
+  }
+  for (let k = 0; k < 64 && left > 0; k++) {
+    if (!cs[k]) {
+      const add = Math.min(64, left);
+      cs[k] = { id: s.id, n: add };
+      left -= add;
+    }
+  }
+  const moved = s.n - left;
+  if (moved <= 0) { toast('箱子满了'); return; }
+  if (left <= 0) arr[i] = null;
+  else s.n = left;
+  invSync();
+  invUIUpdate();
+  chestRender();
+}
+if (chestGrid) chestGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) chestTake(Number(b.dataset.cslot)); });
+if (chestInvGrid) chestInvGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) chestPutFrom(bagSlots, Number(b.dataset.cbag)); });
+if (chestHotGrid) chestHotGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) chestPutFrom(hotSlots, Number(b.dataset.chot)); });
+if (chestCloseBtn) chestCloseBtn.addEventListener('click', closeChest);
 const shards = [];
 const TOOL_NAMES = { hand: '空手', pick: '镐子', axe: '斧头', sword: '木剑', build: '方块' };
 const TOOL_DMG = {
@@ -3335,6 +3433,9 @@ const TOOL_DMG = {
   sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6, snow: 0.6, swamp: 0.5 },
 };
 let curTool = 'hand';
+let devMode = false;
+let creative = false;
+const DEV_PASSWORD = '134xie';
 // 攻击冷却：0 → 1 回满（约 1 秒）；回满时下一击伤害 ×2
 let atkCd = 1;
 const ATK_CD_TIME = 1.0;
@@ -3406,6 +3507,7 @@ const matMeshes = {};
 for (const k of Object.keys(BLOCK_MATS)) {
   if (k === 'plankslab') matMeshes[k] = uploadRaw(makeCubeColored(BLOCK_MATS[k].color, true));
   else if (k === 'torch') matMeshes[k] = uploadRaw(makeTorchMesh());
+  else if (k === 'chest') matMeshes[k] = uploadRaw(makeChestMesh());
   else matMeshes[k] = uploadRaw(makeCubeColored(BLOCK_MATS[k].color));
 }
 
@@ -3435,6 +3537,20 @@ function pushBlock(b, dynamic) {
   b.dynamic = !!dynamic;
   blockIndexByKey.set(b.key, b);
   blocks.push(b);
+}
+
+function makeChestMesh() {
+  const b = miniBuilder(5150);
+  const WOOD = hex('#a87840');
+  const WOOD2 = hex('#8a6232');
+  const DARK = hex('#5c4020');
+  const GOLD = hex('#e8c15a');
+  b.box([-0.5, -0.42, -0.5], [0.5, 0.42, 0.5], WOOD);
+  b.box([-0.53, -0.5, -0.53], [0.53, -0.36, 0.53], WOOD2);
+  b.box([-0.53, 0.32, -0.53], [0.53, 0.44, 0.53], WOOD2);
+  b.box([-0.46, -0.04, 0.44], [0.46, 0.1, 0.54], DARK);
+  b.box([-0.1, -0.06, 0.44], [0.1, 0.14, 0.56], GOLD);
+  return b.done();
 }
 
 // 工具模型（+z 朝前）
@@ -4023,7 +4139,7 @@ function tryPlace() {
   const m = BLOCK_MATS[buildMat];
   if (!m.place) return;
   const cost = buildMat;
-  if (invCount(cost) <= 0) { toast('材料不足'); return; }
+  if (!creative && invCount(cost) <= 0) { toast('材料不足'); return; }
   const pt = buildPlaceTarget();
   if (Math.hypot(pt.x - player.x, pt.z - player.z) < 0.5) { toast('这里太近了'); return; }
   const inMc = state.world === 'mc';
@@ -4037,14 +4153,18 @@ function tryPlace() {
   const belowMc = inMc ? mcBlockAt(Math.round(pt.x / BLOCK), Math.round((pt.y - BLOCK - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK)) : null;
   const onGround = !inMc && Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.005)) < BLOCK * 0.3;
   if (!(below && below.alive) && !(belowMc && belowMc.alive) && !onGround) { toast('需要支撑，先放下面的方块'); return; }
-  invTake(cost, 1);
+  if (!creative) invTake(cost, 1);
   swingAt = performance.now();
-  if (inMc && buildMat !== 'torch') {
+  if (inMc && buildMat !== 'torch' && buildMat !== 'chest') {
     // 放进 MC 网格（合并网格渲染）
     mcPush(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK), buildMat, false);
     mcDirty = true;
   } else {
     pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0, world: state.world }, true);
+    if (buildMat === 'chest') {
+      const nb = blocks[blocks.length - 1];
+      nb.chest = new Array(64).fill(null);
+    }
   }
   sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
@@ -4076,6 +4196,16 @@ INTERACTABLES.push({
   act: () => { openCraftPanel(); },
 });
 
+// 工作台旁边的「无限食物箱」：里面食物取之不尽
+{
+  const cx = -5.25, cz = -2.0;
+  const cy = terrainY(cx, cz) + BLOCK * 0.5 + 0.005;
+  const cb = { x: cx, y: cy, z: cz, mat: 'chest', hp: -1, dmg: 0, alive: true, respawnAt: 0, infChest: true };
+  cb.chest = new Array(64).fill(null);
+  ['apple', 'mushroom', 'rotten', 'bread', 'meat'].forEach((id, k) => { cb.chest[k] = { id, n: Infinity, inf: true }; });
+  pushBlock(cb, false);
+}
+
 // 合成配方
 const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩' };
 const RECIPES = [
@@ -4084,6 +4214,7 @@ const RECIPES = [
   { id: 'plankslab', name: '台阶木板', icon: '🟫', cost: { wood: 1 }, gives: { plankslab: 2 }, desc: '半格高的木台阶' },
   { id: 'bread', name: '面包', icon: '🍞', cost: { apple: 2 }, gives: { bread: 1 }, desc: '饱食度 +35' },
   { id: 'meat', name: '烤肉', icon: '🍖', cost: { rotten: 2 }, gives: { meat: 1 }, desc: '饱食度 +45' },
+  { id: 'chest', name: '箱子', icon: '📦', cost: { wood: 8 }, gives: { chest: 1 }, desc: '64 格储物箱，可放任意位置' },
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
 ];
@@ -4109,15 +4240,17 @@ function craftDo(id) {
   const r = RECIPES.find((q) => q.id === id);
   if (!r) return;
   if (r.once && r.done) { toast('已经打造过了'); return; }
-  for (const k of Object.keys(r.cost)) {
-    if (invCount(k) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
+  if (!creative) {
+    for (const k of Object.keys(r.cost)) {
+      if (invCount(k) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
+    }
+    for (const k of Object.keys(r.cost)) invTake(k, r.cost[k]);
   }
-  for (const k of Object.keys(r.cost)) invTake(k, r.cost[k]);
   sfx('craft');
   if (r.gives.torch) invAdd('torch', r.gives.torch);
   if (r.gives.plankfull) invAdd('plankfull', r.gives.plankfull);
   if (r.gives.plankslab) invAdd('plankslab', r.gives.plankslab);
-  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat']) {
+  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest']) {
     if (r.gives[fk]) invAdd(fk, r.gives[fk]);
   }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
@@ -4501,6 +4634,7 @@ async function boot() {
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
   try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
   try { if ((await myStore.get('world')) === 'mc') setWorld('mc', true); } catch (err) { /* ignore */ }
+  try { if (await myStore.get('devMode')) setDevMode(true, true); } catch (err) { /* ignore */ }
   renderSoundBtn();
   renderCtrlModeBtn();
   renderGameCards();
@@ -5239,6 +5373,103 @@ if (soundBtn) {
   if (gm) gm.addEventListener('click', () => selectGame('mc'));
 }
 
+/* ---------- 开发者模式（主界面音效旁进入，密码验证） ---------- */
+function renderCreativeBtns() {
+  const cb = document.getElementById('creativeBtn');
+  if (cb) cb.classList.toggle('on', creative);
+}
+function setCreative(on, quiet) {
+  creative = !!on && devMode;
+  renderCreativeBtns();
+  if (!quiet) toast(creative ? '创造模式开启：放方块、合成都不消耗材料' : '创造模式关闭');
+}
+function setDevMode(on, quiet) {
+  devMode = !!on;
+  if (!devMode) creative = false;
+  document.body.classList.toggle('dev-mode', devMode);
+  const devBtn = document.getElementById('devBtn');
+  if (devBtn) devBtn.textContent = devMode ? '🧪 开发者模式：开' : '🧪 开发者模式';
+  const cb = document.getElementById('creativeBtn');
+  const cbg = document.getElementById('creativeBagBtn');
+  if (cb) cb.hidden = !devMode;
+  if (cbg) cbg.hidden = !devMode;
+  if (!devMode) {
+    const cp = document.getElementById('creativePanel');
+    if (cp) cp.hidden = true;
+    const dp = document.getElementById('devPanel');
+    if (dp) dp.hidden = true;
+  }
+  renderCreativeBtns();
+  try { myStore.set('devMode', devMode); } catch (err) { /* ignore */ }
+  if (!quiet) toast(devMode ? '开发者模式已开启：🧪 创造 / 🎁 任意物品' : '开发者模式已关闭');
+}
+function renderCreativeGrid() {
+  const grid = document.getElementById('creativeGrid');
+  if (!grid) return;
+  let html = '';
+  for (const id of Object.keys(ITEMS)) {
+    const it = ITEMS[id];
+    html += '<button class="craft-item" data-cid="' + id + '" type="button">'
+      + '<span class="craft-icon">' + it.icon + '</span>'
+      + '<span class="craft-body"><b>' + it.name + '</b><i>点一下拿 16 个</i></span></button>';
+  }
+  grid.innerHTML = html;
+}
+function openCreativePanel() {
+  if (!devMode) return;
+  renderCreativeGrid();
+  const cp = document.getElementById('creativePanel');
+  if (cp) { cp.hidden = false; hideHint(); }
+}
+function closeCreativePanel() {
+  const cp = document.getElementById('creativePanel');
+  if (cp) cp.hidden = true;
+}
+{
+  const devBtn = document.getElementById('devBtn');
+  const devPanel = document.getElementById('devPanel');
+  const devPassInput = document.getElementById('devPassInput');
+  const devPassOk = document.getElementById('devPassOk');
+  const devCloseBtn = document.getElementById('devCloseBtn');
+  const devPassMsg = document.getElementById('devPassMsg');
+  const tryDevPass = () => {
+    const v = ((devPassInput && devPassInput.value) || '').trim();
+    if (v.toLowerCase() === DEV_PASSWORD) {
+      if (devPanel) devPanel.hidden = true;
+      setDevMode(true);
+    } else if (devPassMsg) {
+      devPassMsg.textContent = '密码错误';
+    }
+  };
+  if (devBtn) devBtn.addEventListener('click', () => {
+    if (devMode) { setDevMode(false); return; }
+    if (devPanel) devPanel.hidden = false;
+    if (devPassInput) devPassInput.value = '';
+    if (devPassMsg) devPassMsg.textContent = '';
+  });
+  if (devPassOk) devPassOk.addEventListener('click', tryDevPass);
+  if (devPassInput) devPassInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryDevPass(); });
+  if (devCloseBtn) devCloseBtn.addEventListener('click', () => { if (devPanel) devPanel.hidden = true; });
+  const cb = document.getElementById('creativeBtn');
+  const cbg = document.getElementById('creativeBagBtn');
+  const cClose = document.getElementById('creativeCloseBtn');
+  const cGrid = document.getElementById('creativeGrid');
+  if (cb) cb.addEventListener('click', () => setCreative(!creative));
+  if (cbg) cbg.addEventListener('click', openCreativePanel);
+  if (cClose) cClose.addEventListener('click', closeCreativePanel);
+  if (cGrid) cGrid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cid]');
+    if (!b) return;
+    const id = b.dataset.cid;
+    invAdd(id, 16);
+    toast('拿取 ' + ITEMS[id].name + ' ×16');
+  });
+  const sw = document.getElementById('devSwordBtn');
+  const pk = document.getElementById('devPickBtn');
+  if (sw) sw.addEventListener('click', () => { swordCrafted = true; swordChip.hidden = false; toast('已解锁木剑 🗡'); });
+  if (pk) pk.addEventListener('click', () => { pickUpgraded = true; toast('已解锁坚镐 ⛏'); });
+}
+
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
 }
@@ -5249,7 +5480,11 @@ function collectSave() {
   for (const b of blocks) {
     if (!b.key || b.mat === 'pillar' || b.mc) continue;
     if (b.dynamic) {
-      if (b.alive && b.y < 20 && (!b.world || b.world === 'isle')) placed.push({ x: b.x, y: b.y, z: b.z, mat: b.mat });
+      if (b.alive && b.y < 20 && (!b.world || b.world === 'isle')) {
+        const rec = { x: b.x, y: b.y, z: b.z, mat: b.mat };
+        if (b.mat === 'chest' && Array.isArray(b.chest)) rec.chest = b.chest.map((q) => (q ? [q.id, q.n] : null));
+        placed.push(rec);
+      }
     } else if (!b.alive) {
       broken.push(b.key);
     }
@@ -5291,7 +5526,7 @@ function applySave(s) {
   inv.torch = (s.inv && s.inv.torch) || 0;
   inv.plankfull = ((s.inv && s.inv.plankfull) || 0) + ((s.inv && s.inv.plank) || 0);
   inv.plankslab = (s.inv && s.inv.plankslab) || 0;
-  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat']) inv[fk] = (s.inv && s.inv[fk]) || 0;
+  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest']) inv[fk] = (s.inv && s.inv[fk]) || 0;
   slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
@@ -5343,7 +5578,13 @@ function applySave(s) {
     for (const pb of s.placed) {
       if (!pb || !BLOCK_MATS[pb.mat] || !BLOCK_MATS[pb.mat].place) continue;
       if (blockByKey(blockKey(pb.x, pb.y, pb.z))) continue;
-      pushBlock({ x: Number(pb.x), y: Number(pb.y), z: Number(pb.z), mat: pb.mat, hp: BLOCK_MATS[pb.mat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
+      pushBlock({ x: Number(pb.x), y: Number(pb.y), z: Number(pb.z), mat: pb.mat, hp: BLOCK_MATS[pb.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: 'isle' }, true);
+      if (pb.mat === 'chest') {
+        const nb = blocks[blocks.length - 1];
+        nb.chest = Array.isArray(pb.chest)
+          ? pb.chest.map((q) => (q && ITEMS[q[0]] ? { id: q[0], n: Math.max(1, q[1] | 0) } : null))
+          : new Array(64).fill(null);
+      }
     }
   }
   syncJournalUI();
@@ -5591,6 +5832,11 @@ window.__isle = {
   attackSwing,
   get atkCd() { return atkCd; },
   get satiety() { return satiety; },
+  setDevMode,
+  setCreative,
+  get devMode() { return devMode; },
+  get creative() { return creative; },
+  openCreativePanel,
   setSatiety: (v) => { satiety = Math.max(0, Math.min(100, v)); statsUpdate(); },
   statsUpdate,
   setAtkCd: (v) => { atkCd = v; atkCdUpdate(); },
@@ -5623,6 +5869,13 @@ window.__isle = {
   get bag() { return { hot: hotSlots.map((s) => (s ? { ...s } : null)), bag: bagSlots.map((s) => (s ? { ...s } : null)) }; },
   openBag,
   closeBag,
+  get chestOpen() { return !chestPanel.hidden; },
+  get chestBlocks() { return blocks.filter((b) => b.alive && b.mat === 'chest').map((b) => ({ x: Math.round(b.x * 100) / 100, y: Math.round(b.y * 100) / 100, z: Math.round(b.z * 100) / 100, inf: !!b.infChest })); },
+  rayTargetNow: () => rayTargetBlock(),
+  chestRender,
+  chestTake,
+  chestPutFrom,
+  openChestBlockDebug: () => openChest(blocks.find((q) => q.alive && q.mat === 'chest')),
   selectGame,
   startNewGameInSlot,
   get slotKeys() { return WORLD_SAVES; },
