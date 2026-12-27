@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=24';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=24';
+import { mqttConnect, ntfyConnect } from './net.js?v=25';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=25';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1971,6 +1971,34 @@ const camTarget = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.di
 const pointers = new Map();
 let pinchPrev = 0;
 let lookId = null;
+let ctrlMode = 'classic'; // 'classic' 标准按钮模式 | 'mc' MC 式：点按使用 / 长按挖掘 / 拖动转视角
+let mcPress = null;
+function setCtrlMode(m) {
+  ctrlMode = m === 'mc' ? 'mc' : 'classic';
+  document.body.classList.toggle('mc-ctrl', ctrlMode === 'mc');
+  try { myStore.set('ctrlMode', ctrlMode); } catch (err) { /* ignore */ }
+  renderCtrlModeBtn();
+  toast(ctrlMode === 'mc' ? '已切换 MC 模式：点按使用 · 长按画面挖掘/攻击 · 拖动画面转视角' : '已切换标准模式');
+}
+function renderCtrlModeBtn() {
+  const b = document.getElementById('ctrlModeBtn');
+  if (b) b.textContent = ctrlMode === 'mc' ? '🎮 操作：MC 模式' : '🎮 操作：标准模式';
+}
+// MC 模式：轻点画面 = 使用/放置/挖一下
+function mcTap() {
+  if (state.mode !== 'first' || sleepAnim || journalOpen) return;
+  if (curTool === 'build') { tryPlace(); return; }
+  if (promptTarget) { promptTarget.act(); return; }
+  if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) { mineSwing(); return; }
+  if (pvpActive) { attackSwing(); }
+}
+function mcEndPress() {
+  if (!mcPress) return;
+  clearTimeout(mcPress.timer);
+  if (mcPress.held) stopAttackHold();
+  else if (!mcPress.moved) mcTap();
+  mcPress = null;
+}
 let hintTimer = 0;
 
 function hideHint() {
@@ -2127,6 +2155,16 @@ canvas.addEventListener('pointerdown', (e) => {
   hideHint();
   if (state.mode === 'first') {
     if (lookId === null) lookId = e.pointerId;
+    if (ctrlMode === 'mc' && lookId === e.pointerId) {
+      const pt = fixPoint(e);
+      mcPress = { id: e.pointerId, x: pt.x, y: pt.y, moved: false, held: false, timer: 0 };
+      mcPress.timer = setTimeout(() => {
+        if (mcPress && mcPress.id === e.pointerId && !mcPress.moved) {
+          mcPress.held = true;
+          startAttackHold();
+        }
+      }, 300);
+    }
     return;
   }
   if (pointers.size >= 2) pinchPrev = pinchDistance();
@@ -2143,6 +2181,12 @@ canvas.addEventListener('pointermove', (e) => {
   p.y = pt.y;
   if (state.mode === 'first') {
     if (e.pointerId !== lookId) return;
+    if (mcPress && mcPress.id === e.pointerId && !mcPress.held) {
+      if (Math.hypot(pt.x - mcPress.x, pt.y - mcPress.y) > 10) {
+        mcPress.moved = true;
+        clearTimeout(mcPress.timer);
+      }
+    }
     player.yaw += dx * 0.0042;
     player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
     return;
@@ -2163,6 +2207,7 @@ function endPointer(e) {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if (state.mode === 'first') {
+    if (mcPress && mcPress.id === e.pointerId) mcEndPress();
     if (lookId === e.pointerId) {
       const next = pointers.keys().next();
       lookId = next.done ? null : next.value;
@@ -3804,7 +3849,9 @@ async function boot() {
   applyProgress();
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
   try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
+  try { if ((await myStore.get('ctrlMode')) === 'mc') { ctrlMode = 'mc'; document.body.classList.add('mc-ctrl'); } } catch (err) { /* ignore */ }
   renderSoundBtn();
+  renderCtrlModeBtn();
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
@@ -4502,6 +4549,10 @@ if (soundBtn) {
     if (!isMuted()) { unlockAudio(); sfx('craft'); }
   });
 }
+{
+  const ctrlModeBtn = document.getElementById('ctrlModeBtn');
+  if (ctrlModeBtn) ctrlModeBtn.addEventListener('click', () => setCtrlMode(ctrlMode === 'mc' ? 'classic' : 'mc'));
+}
 
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
@@ -4847,6 +4898,9 @@ window.__isle = {
   get bag() { return { hot: hotSlots.map((s) => (s ? { ...s } : null)), bag: bagSlots.map((s) => (s ? { ...s } : null)) }; },
   openBag,
   closeBag,
+  setCtrlMode,
+  get ctrlMode() { return ctrlMode; },
+  mcTap,
   get bagOpen() { return !bagPanel.hidden; },
   netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z })),
   createRoom: () => netJoin(randomRoomCode()),

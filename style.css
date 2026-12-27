@@ -1547,3 +1547,8 @@ body.landscape .bag-btn { width: 38px; height: 38px; font-size: 17px; }
 }
 
 .menu-card { animation: menuIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* ---------- MC 操作模式：隐藏攻击/使用按钮（点按画面=使用，长按=挖掘/攻击，拖动=转视角） ---------- */
+body.mc-ctrl .attack-btn,
+body.mc-ctrl .interact-btn { display: none !important; }
+body.mc-ctrl .hot-bar { pointer-events: auto; }
