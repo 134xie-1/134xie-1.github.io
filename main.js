@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=19';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=19';
+import { mqttConnect, ntfyConnect } from './net.js?v=20';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=20';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2892,6 +2892,189 @@ const ARENA = { x: 3.5, z: -2.8, r: 1.7 };
 const blocks = [];
 const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plank: 0 };
 const PLACE_ORDER = ['stone', 'wood', 'moss', 'plank', 'torch'];
+
+/* ---------- 物品栏（快捷栏 9 格 + 背包 32 格，每格 64 个） ---------- */
+const ITEMS = {
+  stone: { name: '石块', icon: '🪨', place: 'stone' },
+  wood: { name: '木料', icon: '🪵' },
+  ore: { name: '矿石', icon: '✨' },
+  torch: { name: '火把', icon: '🔥', place: 'torch' },
+  plank: { name: '木板', icon: '🟤', place: 'plank' },
+};
+const STACK_MAX = 64;
+const HOT_SIZE = 9;
+const BAG_SIZE = 32;
+const hotSlots = new Array(HOT_SIZE).fill(null);
+const bagSlots = new Array(BAG_SIZE).fill(null);
+const ITEM_IDS = Object.keys(ITEMS);
+
+function invCount(id) {
+  let n = 0;
+  for (const s of hotSlots) if (s && s.id === id) n += s.n;
+  for (const s of bagSlots) if (s && s.id === id) n += s.n;
+  return n;
+}
+function invSync() {
+  for (const k of Object.keys(inv)) inv[k] = invCount(k);
+}
+function invAdd(id, num) {
+  if (!ITEMS[id] || num <= 0) return;
+  let left = num;
+  // 先叠加到未满的堆（快捷栏优先）
+  for (const arr of [hotSlots, bagSlots]) {
+    for (let i = 0; i < arr.length && left > 0; i++) {
+      const s = arr[i];
+      if (s && s.id === id && s.n < STACK_MAX) {
+        const add = Math.min(STACK_MAX - s.n, left);
+        s.n += add;
+        left -= add;
+      }
+    }
+  }
+  // 再放空格：先快捷栏（从左往右），后背包
+  for (const arr of [hotSlots, bagSlots]) {
+    for (let i = 0; i < arr.length && left > 0; i++) {
+      if (!arr[i]) {
+        const add = Math.min(STACK_MAX, left);
+        arr[i] = { id, n: add };
+        left -= add;
+      }
+    }
+  }
+  invSync();
+  invUIUpdate();
+  if (left > 0) toast('背包满了！');
+}
+function invTake(id, num) {
+  let left = num;
+  // 优先从背包扣，再扣快捷栏
+  for (const arr of [bagSlots, hotSlots]) {
+    for (let i = arr.length - 1; i >= 0 && left > 0; i--) {
+      const s = arr[i];
+      if (s && s.id === id) {
+        const sub = Math.min(s.n, left);
+        s.n -= sub;
+        left -= sub;
+        if (s.n <= 0) arr[i] = null;
+      }
+    }
+  }
+  invSync();
+  invUIUpdate();
+  return num - left;
+}
+// 按当前总数重新堆叠到槽位（读档时用）
+function slotsFromInv() {
+  hotSlots.fill(null);
+  bagSlots.fill(null);
+  for (const id of ITEM_IDS) {
+    let left = Math.max(0, inv[id] | 0);
+    for (const arr of [hotSlots, bagSlots]) {
+      for (let i = 0; i < arr.length && left > 0; i++) {
+        if (!arr[i]) {
+          const add = Math.min(STACK_MAX, left);
+          arr[i] = { id, n: add };
+          left -= add;
+        }
+      }
+    }
+  }
+  invUIUpdate();
+}
+function invUIUpdate() {
+  hotBarUpdate();
+  resBadgeUpdate();
+  blockBarUpdate();
+  if (typeof bagPanel !== 'undefined' && bagPanel && !bagPanel.hidden) bagRender();
+}
+
+const hotBarEl = document.getElementById('hotBar');
+const bagPanel = document.getElementById('bagPanel');
+const bagGrid = document.getElementById('bagGrid');
+const bagHot = document.getElementById('bagHot');
+const bagBtn = document.getElementById('bagBtn');
+const bagCloseBtn = document.getElementById('bagCloseBtn');
+
+function hotBarUpdate() {
+  if (!hotBarEl) return;
+  let html = '';
+  for (let i = 0; i < HOT_SIZE; i++) {
+    const s = hotSlots[i];
+    const sel = s && curTool === 'build' && ITEMS[s.id] && ITEMS[s.id].place === buildMat;
+    html += '<button class="hot-slot' + (sel ? ' sel' : '') + '" data-hot="' + i + '" type="button" aria-label="快捷栏 ' + (i + 1) + '">'
+      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+      + '</button>';
+  }
+  hotBarEl.innerHTML = html;
+}
+function bagRender() {
+  if (!bagGrid) return;
+  let g = '';
+  for (let i = 0; i < BAG_SIZE; i++) {
+    const s = bagSlots[i];
+    g += '<button class="bag-cell' + (s ? ' has' : '') + '" data-bag="' + i + '" type="button">'
+      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+      + '</button>';
+  }
+  bagGrid.innerHTML = g;
+  let h = '';
+  for (let i = 0; i < HOT_SIZE; i++) {
+    const s = hotSlots[i];
+    h += '<button class="bag-cell' + (s ? ' has' : '') + '" data-hot2="' + i + '" type="button">'
+      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+      + '</button>';
+  }
+  bagHot.innerHTML = h;
+}
+function openBag() {
+  if (journalOpen) return;
+  bagRender();
+  bagPanel.hidden = false;
+  hideHint();
+}
+function closeBag() { bagPanel.hidden = true; }
+function bagMoveToHot(i) {
+  const s = bagSlots[i];
+  if (!s) return;
+  const j = hotSlots.findIndex((x) => !x);
+  if (j < 0) { toast('快捷栏满了'); return; }
+  hotSlots[j] = s;
+  bagSlots[i] = null;
+  invSync();
+  invUIUpdate();
+}
+function hotMoveToBag(i) {
+  const s = hotSlots[i];
+  if (!s) return;
+  const j = bagSlots.findIndex((x) => !x);
+  if (j < 0) { toast('背包满了'); return; }
+  bagSlots[j] = s;
+  hotSlots[i] = null;
+  invSync();
+  invUIUpdate();
+}
+if (hotBarEl) {
+  hotBarEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.hot-slot');
+    if (!btn) return;
+    const s = hotSlots[Number(btn.dataset.hot)];
+    if (!s) return;
+    const def = ITEMS[s.id];
+    if (def.place) {
+      buildMat = def.place;
+      setTool('build');
+      blockBarUpdate();
+      hotBarUpdate();
+      toast('已选择 ' + def.name);
+    } else {
+      toast(def.name + ' ×' + s.n);
+    }
+  });
+}
+if (bagBtn) bagBtn.addEventListener('click', () => { if (bagPanel.hidden) openBag(); else closeBag(); });
+if (bagCloseBtn) bagCloseBtn.addEventListener('click', closeBag);
+if (bagGrid) bagGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) bagMoveToHot(Number(b.dataset.bag)); });
+if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) hotMoveToBag(Number(b.dataset.hot2)); });
 const shards = [];
 const TOOL_NAMES = { hand: '空手', pick: '镐子', axe: '斧头', sword: '木剑', build: '方块' };
 const TOOL_DMG = {
@@ -3151,7 +3334,7 @@ function tryPlace() {
   const m = BLOCK_MATS[buildMat];
   if (!m.place) return;
   const cost = buildMat === 'torch' ? 'torch' : buildMat === 'plank' ? 'plank' : buildMat;
-  if ((inv[cost] || 0) <= 0) { toast('材料不足'); return; }
+  if (invCount(cost) <= 0) { toast('材料不足'); return; }
   const pt = buildPlaceTarget();
   if (Math.hypot(pt.x - player.x, pt.z - player.z) < 0.5) { toast('这里太近了'); return; }
   if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4) { toast('离边缘太近了'); return; }
@@ -3159,7 +3342,7 @@ function tryPlace() {
   const below = blockByKey(blockKey(pt.x, pt.y - BLOCK, pt.z));
   const onGround = Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
   if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
-  inv[cost]--;
+  invTake(cost, 1);
   pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
   sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
@@ -3201,7 +3384,7 @@ const RECIPES = [
 ];
 function craftRender() {
   craftList.innerHTML = RECIPES.map((r) => {
-    const afford = Object.keys(r.cost).every((k) => (inv[k] || 0) >= r.cost[k]);
+    const afford = Object.keys(r.cost).every((k) => invCount(k) >= r.cost[k]);
     const off = !afford || (r.once && r.done);
     return '<button class="craft-item' + (off ? ' off' : '') + '" data-id="' + r.id + '">'
       + '<span class="craft-icon">' + r.icon + '</span>'
@@ -3222,12 +3405,12 @@ function craftDo(id) {
   if (!r) return;
   if (r.once && r.done) { toast('已经打造过了'); return; }
   for (const k of Object.keys(r.cost)) {
-    if ((inv[k] || 0) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
+    if (invCount(k) < r.cost[k]) { sfx('err'); toast('材料不足'); return; }
   }
-  for (const k of Object.keys(r.cost)) inv[k] -= r.cost[k];
+  for (const k of Object.keys(r.cost)) invTake(k, r.cost[k]);
   sfx('craft');
-  if (r.gives.torch) inv.torch += r.gives.torch;
-  if (r.gives.plank) inv.plank += r.gives.plank;
+  if (r.gives.torch) invAdd('torch', r.gives.torch);
+  if (r.gives.plank) invAdd('plank', r.gives.plank);
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
   if (r.once) r.done = true;
@@ -3236,8 +3419,8 @@ function craftDo(id) {
   craftRender();
 }
 function blockBarUpdate() {
-  const show = curTool === 'build' && state.mode === 'first';
-  blockBar.hidden = !show;
+  // 方块选择改由底部快捷栏负责，旧的竖排方块栏始终隐藏
+  if (blockBar) blockBar.hidden = true;
   for (const el of blockChips) {
     const mat = el.dataset.mat;
     const n = mat === 'torch' ? inv.torch : mat === 'plank' ? inv.plank : inv[mat];
@@ -3303,9 +3486,8 @@ function breakBlock(b) {
   spawnShards(b, 12);
   const m = BLOCK_MATS[b.mat];
   if (m.drop) {
-    inv[m.drop]++;
+    invAdd(m.drop, 1);
     if (m.drop === 'ore') toast('挖到矿石！✨');
-    resBadgeUpdate();
   }
   if (net.status === 'on') netSend({ t: 'block', key: b.key, hp: 0 });
 }
@@ -3523,7 +3705,17 @@ async function boot() {
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
-  openMenu();
+  // 启动动画：先播 1.5 秒，再淡出并弹出主界面
+  const splash = document.getElementById('splash');
+  if (splash) {
+    setTimeout(() => {
+      splash.classList.add('out');
+      openMenu();
+    }, 1500);
+    setTimeout(() => { splash.hidden = true; }, 2250);
+  } else {
+    openMenu();
+  }
 }
 boot();
 
@@ -4240,6 +4432,7 @@ function applySave(s) {
   inv.ore = (s.inv && s.inv.ore) || 0;
   inv.torch = (s.inv && s.inv.torch) || 0;
   inv.plank = (s.inv && s.inv.plank) || 0;
+  slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
   swordChip.hidden = !swordCrafted;
@@ -4526,7 +4719,14 @@ window.__isle = {
   collectSave,
   applySave,
   setBuildMat: (m) => { buildMat = m; setTool('build'); },
-  giveItem: (k, n) => { inv[k] = (inv[k] || 0) + n; resBadgeUpdate(); blockBarUpdate(); },
+  giveItem: (k, n) => { invAdd(k, n); },
+  invAdd,
+  invTake,
+  invCount,
+  get bag() { return { hot: hotSlots.map((s) => (s ? { ...s } : null)), bag: bagSlots.map((s) => (s ? { ...s } : null)) }; },
+  openBag,
+  closeBag,
+  get bagOpen() { return !bagPanel.hidden; },
   netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z })),
   createRoom: () => netJoin(randomRoomCode()),
   joinRoom: (code) => netJoin(code),
