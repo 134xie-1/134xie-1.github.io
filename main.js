@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=49';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=49';
+import { mqttConnect, ntfyConnect } from './net.js?v=50';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=50';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -33,6 +33,7 @@ const fadeEl = document.getElementById('fade');
 const flowerBadge = document.getElementById('flowerBadge');
 const fsBtn = document.getElementById('fsBtn');
 const landBtn = document.getElementById('landBtn');
+const scooterBtn = document.getElementById('scooterBtn');
 const exitBtn = document.getElementById('exitBtn');
 const hpWrap = document.getElementById('hpWrap');
 const hpFill = document.getElementById('hpFill');
@@ -2178,6 +2179,8 @@ let sleepAnim = null;
 let journalOpen = false;
 // 坐在凳子上 / 电脑里的我的世界
 let sitting = false;
+// 平衡车：顶栏 🛴 直接骑（不用制作），速度 ×3
+let riding = false;
 let pcMc = false;
 let pcPageOpen = false;
 let pcReturn = null;
@@ -2190,6 +2193,8 @@ let phoneOpen = false;
 
 const PLAYER_R = 0.11;
 const EYE = 0.5;
+const RIDE_SPEED_MULT = 3;   // 平衡车速度倍率
+const SCOOTER_DECK = 0.12;   // 站在踏板上的高度
 
 const SPAWN = { x: -0.95, z: 1.95, yaw: 0.795, pitch: 0.07 };
 const player = {
@@ -2394,6 +2399,7 @@ function setMode(m) {
   const fp = m === 'first';
   if (fp && journalOpen) closeJournal();
   if (!fp && gyroOn) setGyro(false);
+  if (!fp && riding) { riding = false; updateScooterBtn(); }
   modeBtn.textContent = fp ? '俯瞰' : '上岛';
   modeBtn.classList.toggle('cta', !fp);
   modeBtn.setAttribute('aria-label', fp ? '切换到俯瞰视角' : '上岛漫游');
@@ -2854,6 +2860,7 @@ const SIT_PITCH = 0.16;
 function sitOnStool(quiet) {
   if (state.world !== 'isle' || pcMc) return;
   closeComputerPage();
+  if (riding) { riding = false; updateScooterBtn(); }
   sitting = true;
   player.x = STOOL_POS.x;
   player.z = STOOL_POS.z;
@@ -2883,6 +2890,37 @@ function standUpFromStool(quiet) {
   player.grounded = true;
   if (!quiet) { sfx('step'); toast('站了起来'); }
 }
+/* ---------- 平衡车：顶栏 🛴，不用制作，骑上后速度 ×3，再点一下下车 ---------- */
+function updateScooterBtn() {
+  if (!scooterBtn) return;
+  scooterBtn.classList.toggle('on', riding);
+  scooterBtn.setAttribute('aria-pressed', String(riding));
+  scooterBtn.setAttribute('aria-label', riding ? '下平衡车' : '骑平衡车');
+}
+function setRiding(on, quiet) {
+  on = !!on;
+  if (on) {
+    if (pcMc || pcPageOpen || phoneOpen || sleepAnim || journalOpen) return;
+    if (sitting) standUpFromStool(true);
+    if (state.mode !== 'first') setMode('first');
+    if (riding) return;
+    riding = true;
+    if (!quiet) {
+      sfx('scooterOn');
+      vibrate('light');
+      toast('🛴 骑上平衡车 · 速度 ×3（再点一下下车）');
+    }
+  } else {
+    if (!riding) return;
+    riding = false;
+    if (!quiet) { sfx('scooterOff'); toast('下了平衡车'); }
+  }
+  updateScooterBtn();
+}
+function toggleScooter() { setRiding(!riding); }
+if (scooterBtn) scooterBtn.addEventListener('click', toggleScooter);
+updateScooterBtn();
+
 function openComputerPage() {
   if (!sitting || pcMc || state.world !== 'isle') return;
   keys.clear();
@@ -2922,6 +2960,7 @@ async function enterComputerMc() {
   pcEntering = false;
   activeSlot = -1;
   sitting = false;
+  if (riding) { riding = false; updateScooterBtn(); }
   pcMc = true;
   document.body.classList.add('pc-mc');
   const eb = document.getElementById('pcExitBtn');
@@ -2957,6 +2996,7 @@ async function enterPhoneMc() {
   pcEntering = false;
   activeSlot = -1;
   sitting = false;
+  if (riding) { riding = false; updateScooterBtn(); }
   pcMc = true;
   document.body.classList.add('pc-mc');
   const eb = document.getElementById('pcExitBtn');
@@ -3119,6 +3159,9 @@ function updatePrompt() {
 }
 function trigger() {
   if (pcPageOpen || phoneOpen) return;
+  // 按使用前重新判断一次当前目标：走远/目标失效后不会再隔空触发旧交互
+  promptKeepUntil = 0;
+  updatePrompt();
   if (promptTarget) { promptTarget.act(); return; }
   if (curTool === 'build') tryPlace();
 }
@@ -3417,7 +3460,7 @@ function netAddPeer(id, name, color) {
     id,
     name: name || '朋友',
     color: color || 0,
-    x: 0, z: 0, yaw: 0, jy: 0, mv: false, sw: false,
+    x: 0, z: 0, yaw: 0, jy: 0, mv: false, sw: false, sc: false,
     dx: 0, dz: 0, dyaw: 0,
     mesh: makeGhostMeshes(color || 0),
     last: performance.now(),
@@ -3470,7 +3513,7 @@ function netHandleMessage(topic, payload) {
     const pr = net.peers.get(msg.id);
     if (!pr) { netReplyHello(); return; }
     pr.x = msg.x; pr.z = msg.z; pr.yaw = msg.yaw; pr.jy = msg.jy || 0;
-    pr.mv = !!msg.mv; pr.sw = !!msg.sw;
+    pr.mv = !!msg.mv; pr.sw = !!msg.sw; pr.sc = !!msg.sc;
     pr.w = msg.w || pr.w || 'isle';
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
@@ -3500,15 +3543,18 @@ function netHandleMessage(topic, payload) {
     if (b.mc) mcDirty = true;
   } else if (msg.t === 'place') {
     if (!msg.mat || !BLOCK_MATS[msg.mat]) return;
+    const mw = msg.w === 'mc' ? 'mc' : (msg.w === 'isle' ? 'isle' : state.world);
+    if (mw !== state.world) return; // 对方在另一个世界摆的方块，不显示在当前世界
     if (state.world === 'mc' && msg.mat !== 'torch' && msg.mat !== 'chest' && msg.mat !== 'workbench' && Math.abs(msg.x) <= MC.half + BLOCK && Math.abs(msg.z) <= MC.half + BLOCK && msg.y > MC.baseY - BLOCK) {
       const q = mcBlockAt(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK));
       if (q && q.alive) return;
-      mcPush(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK), msg.mat, false);
+      const nb = mcPush(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK), msg.mat, false);
+      if (nb) nb.placed = true;
       mcDirty = true;
       return;
     }
     if (blockByKey(blockKey(msg.x, msg.y, msg.z))) return;
-    pushBlock({ x: msg.x, y: msg.y, z: msg.z, mat: msg.mat, hp: BLOCK_MATS[msg.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: state.world }, true);
+    pushBlock({ x: msg.x, y: msg.y, z: msg.z, mat: msg.mat, hp: BLOCK_MATS[msg.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: mw }, true);
   } else if (msg.t === 'hit') {
     if (msg.target === net.clientId) pvpTakeHit(msg.dmg, msg.from);
   } else if (msg.t === 'die') {
@@ -3681,7 +3727,7 @@ setInterval(() => {
   const now = performance.now();
   if (now - net.lastPos < 150) return;
   // 位置没变化就降频：每 2.2 秒补一发心跳即可，省流量省电
-  const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0);
+  const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0) + (riding ? 1 : 0);
   if (sig === net.lastPosSig && now - net.lastPosAt < 2200) return;
   net.lastPosAt = now;
   net.lastPosSig = sig;
@@ -3689,7 +3735,7 @@ setInterval(() => {
   // MQTT 通道高频同步；ntfy 有限流，约每 2 秒补发一次
   const full = now - net.lastNtfyPos > 2000;
   if (full) net.lastNtfyPos = now;
-  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, w: state.world }, { onlyMqtt: !full });
+  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, sc: riding, w: state.world }, { onlyMqtt: !full });
 }, 150);
 setInterval(() => {
   if (net.status === 'on' && net.room) {
@@ -4766,6 +4812,7 @@ function setWorld(w, quiet) {
   player.jumpY = 0;
   player.velY = 0;
   player.grounded = true;
+  clearZombies(); // 换世界时旧世界的丧尸不跟过来
   if (w === 'mc') {
     buildMcWorld();
     if (state.mode !== 'first') setMode('first');
@@ -4808,6 +4855,22 @@ function blocksTopUnder(x, z, feet) {
       const t = blockTopY(b);
       const bot = blockBotY(b);
       if (feet < t + 0.4 && feet + 0.5 > bot + 0.06) top = Math.max(top, t);
+    }
+  }
+  return top;
+}
+// 我的世界：直接找某一格（含紧邻格）最高的实心方块顶（旧存档没有保存高度时用）
+function mcColumnTopAt(x, z, maxIY = 48) {
+  let top = -Infinity;
+  const ix0 = Math.round(x / BLOCK), iz0 = Math.round(z / BLOCK);
+  for (let ix = ix0 - 1; ix <= ix0 + 1; ix++) {
+    if (Math.abs(x - ix * BLOCK) >= BLOCK * 0.5 + PLAYER_R * 0.7) continue;
+    for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
+      if (Math.abs(z - iz * BLOCK) >= BLOCK * 0.5 + PLAYER_R * 0.7) continue;
+      for (let iy = maxIY; iy >= 0; iy--) {
+        const b = mcBlockAt(ix, iy, iz);
+        if (b && b.alive && b.mat !== 'swampwater') { top = Math.max(top, blockTopY(b)); break; }
+      }
     }
   }
   return top;
@@ -4895,7 +4958,7 @@ function mcRaycast(p0, d, maxDist) {
 function rayTargetBlock() {
   const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
   const d = [Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp];
-  const p0 = [player.x, player.ground + EYE + player.jumpY, player.z];
+  const p0 = [player.x, player.ground + EYE + player.jumpY + (riding ? SCOOTER_DECK : 0), player.z];
   const half = BLOCK * 0.5 * 0.99;
   let best = null, bestT = 1.8;
   if (state.world === 'mc') {
@@ -4931,7 +4994,7 @@ function buildPlaceTarget() {
   if (targetedBlock && targetedBlock.alive && targetedBlock.mat !== 'torch' && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     const b = targetedBlock;
     const dx = player.x - b.x;
-    const dy = (player.ground + EYE + player.jumpY) - b.y;
+    const dy = (player.ground + EYE + player.jumpY + (riding ? SCOOTER_DECK : 0)) - b.y;
     const dz = player.z - b.z;
     const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
     let nx = 0, ny = 0, nz = 0;
@@ -4979,7 +5042,8 @@ function tryPlace() {
   swingAt = performance.now();
   if (inMc && buildMat !== 'torch' && buildMat !== 'chest' && buildMat !== 'workbench') {
     // 放进 MC 网格（合并网格渲染）
-    mcPush(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK), buildMat, false);
+    const nb = mcPush(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK), buildMat, false);
+    if (nb) nb.placed = true;
     mcDirty = true;
   } else {
     pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0, world: state.world }, true);
@@ -4992,7 +5056,7 @@ function tryPlace() {
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
   resBadgeUpdate();
   blockBarUpdate();
-  if (net.status === 'on') netSend({ t: 'place', x: pt.x, y: pt.y, z: pt.z, mat: buildMat });
+  if (net.status === 'on') netSend({ t: 'place', x: pt.x, y: pt.y, z: pt.z, mat: buildMat, w: state.world });
 }
 
 // 工作台
@@ -5011,6 +5075,56 @@ function makeWorkbenchMesh() {
   return b.done();
 }
 const workbenchMesh = uploadRaw(makeWorkbenchMesh());
+
+// 平衡车模型（+z 朝前，轮子着地 y=0）：踏板 + 两个大轮 + 转向杆和车把
+function makeScooterMesh() {
+  const b = miniBuilder(6117);
+  const BODY = hex('#222a36'), RUBBER = hex('#13161d'), TRIM = hex('#303a4a');
+  const CYAN = hex('#3fd8ff'), WHITE = hex('#f4fbff'), RED = hex('#ff584d'), GRIP = hex('#0d1016');
+  function wheel(cx, cy, cz, r, halfW) {
+    const seg = 10;
+    const ref = [cx, cy, cz];
+    const pts = [];
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      pts.push([cy + Math.sin(a) * r, cz + Math.cos(a) * r]);
+    }
+    for (let i = 0; i < seg; i++) {
+      const p0 = pts[i], p1 = pts[(i + 1) % seg];
+      b.quad([cx + halfW, p0[0], p0[1]], [cx + halfW, p1[0], p1[1]], [cx - halfW, p1[0], p1[1]], [cx - halfW, p0[0], p0[1]], RUBBER, ref);
+      b.face([cx + halfW, cy, cz], [cx + halfW, p0[0], p0[1]], [cx + halfW, p1[0], p1[1]], TRIM, ref);
+      b.face([cx - halfW, cy, cz], [cx - halfW, p0[0], p0[1]], [cx - halfW, p1[0], p1[1]], TRIM, ref);
+    }
+    b.box([cx + halfW - 0.004, cy - 0.018, cz - 0.018], [cx + halfW + 0.004, cy + 0.018, cz + 0.018], CYAN);
+    b.box([cx - halfW - 0.004, cy - 0.018, cz - 0.018], [cx - halfW + 0.004, cy + 0.018, cz + 0.018], CYAN);
+  }
+  wheel(-0.148, 0.08, 0, 0.08, 0.028);
+  wheel(0.148, 0.08, 0, 0.08, 0.028);
+  // 轮眉 + 灯条
+  b.box([-0.186, 0.154, -0.082], [-0.11, 0.174, 0.082], TRIM);
+  b.box([0.11, 0.154, -0.082], [0.186, 0.174, 0.082], TRIM);
+  b.box([-0.176, 0.174, -0.03], [-0.12, 0.182, 0.03], CYAN);
+  b.box([0.12, 0.174, -0.03], [0.176, 0.182, 0.03], CYAN);
+  // 踏板、防滑垫、两侧氛围灯、尾部刹车灯
+  b.box([-0.112, 0.092, -0.225], [0.112, 0.105, 0.225], TRIM);
+  b.box([-0.1, 0.105, -0.205], [0.1, 0.126, 0.205], BODY);
+  b.box([-0.072, 0.126, -0.16], [0.072, 0.131, 0.07], GRIP);
+  b.box([-0.117, 0.099, -0.19], [-0.109, 0.118, 0.19], CYAN);
+  b.box([0.109, 0.099, -0.19], [0.117, 0.118, 0.19], CYAN);
+  b.box([-0.06, 0.1, -0.235], [0.06, 0.118, -0.223], RED);
+  // 转向杆、车把、握把、车头灯（在踏板靠前的位置，低头才看得到）
+  b.box([-0.02, 0.12, 0.137], [0.02, 0.455, 0.187], BODY);
+  b.box([-0.014, 0.19, 0.187], [0.014, 0.4, 0.195], TRIM);
+  b.box([-0.009, 0.3, 0.195], [0.009, 0.39, 0.199], CYAN);
+  b.box([-0.024, 0.43, 0.131], [0.024, 0.462, 0.195], TRIM);
+  b.box([-0.175, 0.428, 0.139], [0.175, 0.46, 0.183], BODY);
+  b.box([-0.195, 0.42, 0.131], [-0.13, 0.468, 0.191], GRIP);
+  b.box([0.13, 0.42, 0.131], [0.195, 0.468, 0.191], GRIP);
+  b.box([-0.03, 0.46, 0.139], [0.03, 0.468, 0.183], CYAN);
+  b.box([-0.022, 0.36, 0.195], [0.022, 0.4, 0.205], WHITE);
+  return b.done();
+}
+const scooterMesh = uploadRaw(makeScooterMesh());
 COLLIDERS.push({ x: WORKBENCH.x, z: WORKBENCH.z, r: 0.5 });
 INTERACTABLES.push({
   x: WORKBENCH.x, z: WORKBENCH.z, r: 1.2,
@@ -5665,7 +5779,8 @@ function updatePlayer(dt) {
     const rz = Math.sin(player.yaw);
     const vx = fx * fwd + rx * strafe;
     const vz = fz * fwd + rz * strafe;
-    const speed = player.swimming ? 0.62 : (depth > 0.05 ? 1.0 : 1.25);
+    const baseSpeed = player.swimming ? 0.62 : (depth > 0.05 ? 1.0 : 1.25);
+    const speed = baseSpeed * (riding ? RIDE_SPEED_MULT : 1);
     const nx = player.x + vx * speed * dt;
     const nz = player.z + vz * speed * dt;
     if (!blocked(nx, nz)) {
@@ -5776,7 +5891,8 @@ function render(time) {
     const swimSink = player.swimming ? Math.max(0, waterDepthAt(player.x, player.z) - 0.3) : 0;
     const sleepLay = sleepAnim ? 0.32 * Math.sin(Math.min(1, sleepAnim.t / 1.8) * Math.PI) : 0;
     const sitDrop = sitting ? 0.19 : 0;
-    const eyeY = player.ground + EYE - sitDrop - swimSink - sleepLay + player.jumpY + bob;
+    const rideLift = riding ? SCOOTER_DECK : 0;
+    const eyeY = player.ground + EYE - sitDrop - swimSink - sleepLay + player.jumpY + bob * (riding ? 0.5 : 1) + rideLift;
     eye = [player.x, eyeY, player.z];
     const shk = pvp.shake > 0 ? pvp.shake * 2.4 : 0;
     const pYaw = player.yaw + (Math.random() - 0.5) * shk;
@@ -5908,11 +6024,17 @@ function render(time) {
   // 睡莲
   drawMesh(lilyMesh, IDENTITY, {});
 
+  // 平衡车：骑上时出现在脚下（第一人称低头能看到车把，俯瞰能看到整辆车）
+  if (riding && !pcMc) {
+    const rideBob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.008 : 0;
+    drawMesh(scooterMesh, M4.model(player.x, player.ground + player.jumpY + rideBob, player.z, Math.PI - player.yaw, 1), {});
+  }
+
   // 小人：只在俯瞰视角画全身；第一人称不画腿（已按需求移除）。
   if (!fp && !sleepAnim) {
-    const lift = player.jumpY + (player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.015 : 0);
+    const lift = player.jumpY + (player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.015 : 0) + (riding ? SCOOTER_DECK : 0);
     const base = M4.model(player.x, player.ground + lift, player.z, Math.PI - player.yaw, 1);
-    const swing = player.grounded && player.moving ? Math.sin(player.walkPhase) * 0.06 : 0;
+    const swing = !riding && player.grounded && player.moving ? Math.sin(player.walkPhase) * 0.06 : 0;
     for (const side of [-1, 1]) {
       const s = side === 1 ? swing : -swing;
       const m = M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(s)));
@@ -5956,8 +6078,9 @@ function render(time) {
       pr.dyaw += d * k;
       const bob = pr.mv ? Math.abs(Math.sin(time * 6)) * 0.015 : 0;
       const gy = Math.max(groundAt(pr.dx, pr.dz), ghostTopUnder(pr.dx, pr.dz));
-      const base = M4.model(pr.dx, gy + pr.jy + bob, pr.dz, Math.PI - pr.dyaw, 1);
-      const swing = pr.mv ? Math.sin(time * 6) * 0.06 : 0;
+      if (pr.sc) drawMesh(scooterMesh, M4.model(pr.dx, gy + pr.jy, pr.dz, Math.PI - pr.dyaw, 1), {});
+      const base = M4.model(pr.dx, gy + pr.jy + bob + (pr.sc ? SCOOTER_DECK : 0), pr.dz, Math.PI - pr.dyaw, 1);
+      const swing = pr.mv && !pr.sc ? Math.sin(time * 6) * 0.06 : 0;
       for (const side of [-1, 1]) {
         const s = side === 1 ? swing : -swing;
         const m = M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(s)));
@@ -6457,6 +6580,7 @@ function freshSaveData(world) {
     player: { x: 0, z: 0, yaw: 0, pitch: world === 'mc' ? 0.04 : 0 },
     broken: [],
     placed: [],
+    ...(world === 'mc' ? { mcBroken: [], mcPlaced: [] } : {}),
   };
 }
 
@@ -6986,6 +7110,7 @@ function renderBrowserApp(body) {
     + '<li>砍树掉 5 个木料，5 秒后树会重新长出来。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
+    + '<li>顶栏 🛴 平衡车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
     + '</ul></div>';
 }
@@ -7274,16 +7399,31 @@ function collectSave() {
   for (const b of blocks) {
     if (!b.key || b.mat === 'pillar' || b.mc) continue;
     if (b.dynamic) {
-      if (b.alive && b.y < 20 && (!b.world || b.world === 'isle')) {
-        const rec = { x: b.x, y: b.y, z: b.z, mat: b.mat };
-        if (b.mat === 'chest' && Array.isArray(b.chest)) rec.chest = b.chest.map((q) => (q ? [q.id, q.n] : null));
-        placed.push(rec);
-      }
-    } else if (!b.alive) {
+      if (!b.alive) continue;
+      const bw = b.world || 'isle';
+      if (bw === 'isle') {
+        if (b.y >= 20) continue;
+      } else if (bw !== 'mc') continue;
+      const rec = { x: b.x, y: b.y, z: b.z, mat: b.mat, w: bw };
+      if (b.mat === 'chest' && Array.isArray(b.chest)) rec.chest = b.chest.map((q) => (q ? [q.id, q.n] : null));
+      placed.push(rec);
+    } else if (!b.alive && (!b.world || b.world === 'isle')) {
       broken.push(b.key);
     }
   }
-  return {
+  // 我的世界：记录被挖掉的方块和玩家摆的方块，刷新/读档后能恢复
+  const mcBroken = [];
+  const mcPlaced = [];
+  if (MC.built) {
+    for (const b of mcByKey.values()) {
+      if (!b.alive) {
+        if (b.mat !== 'bedrock') mcBroken.push(mcKeyOf(b.mcix, b.mciy, b.mciz));
+      } else if (b.placed) {
+        mcPlaced.push({ ix: b.mcix, iy: b.mciy, iz: b.mciz, mat: b.mat });
+      }
+    }
+  }
+  const data = {
     v: 1,
     world: state.world,
     ts: Date.now(),
@@ -7298,10 +7438,12 @@ function collectSave() {
     swordCrafted,
     pickUpgraded,
     satiety,
-    player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch },
+    player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, gy: player.ground },
     broken,
     placed,
   };
+  if (MC.built) { data.mcBroken = mcBroken; data.mcPlaced = mcPlaced; }
+  return data;
 }
 
 function applySave(s) {
@@ -7332,7 +7474,15 @@ function applySave(s) {
   if (curTool === 'sword' && !swordCrafted) setTool('hand');
   resBadgeUpdate();
   blockBarUpdate();
+  // 一次性配方（木剑、坚镐）读档后保持“已打造”，不能重复打造
+  for (const r of RECIPES) {
+    if (!r.once) continue;
+    if (r.id === 'sword') r.done = swordCrafted;
+    else if (r.id === 'hardpick') r.done = pickUpgraded;
+  }
   craftRender();
+  // 平衡车不随存档保存，读档后下车
+  if (riding) { riding = false; updateScooterBtn(); }
   // 位置
   if (s.player) {
     player.x = Number(s.player.x) || 0;
@@ -7369,11 +7519,30 @@ function applySave(s) {
       b.respawnAt = 0;
     }
   }
+  // 我的世界方块：存档里有记录时，先恢复成基础世界，再还原被挖掉和玩家摆的方块
+  if (Array.isArray(s.mcBroken) || Array.isArray(s.mcPlaced)) {
+    mcByKey.clear();
+    MC.built = false;
+    buildMcWorld();
+    mcDirty = true;
+    for (const k of (Array.isArray(s.mcBroken) ? s.mcBroken : [])) {
+      const seg = String(k).split(',');
+      if (seg.length !== 3) continue;
+      const b = mcBlockAt(Math.round(Number(seg[0])), Math.round(Number(seg[1])), Math.round(Number(seg[2])));
+      if (b) { b.alive = false; b.hp = 0; b.dmg = 0; b.respawnAt = 0; b.placed = false; }
+    }
+    for (const q of (Array.isArray(s.mcPlaced) ? s.mcPlaced : [])) {
+      if (!q || !BLOCK_MATS[q.mat] || !BLOCK_MATS[q.mat].place) continue;
+      const b = mcPush(Math.round(Number(q.ix) || 0), Math.round(Number(q.iy) || 0), Math.round(Number(q.iz) || 0), q.mat, false);
+      if (b) b.placed = true;
+    }
+  }
   if (Array.isArray(s.placed)) {
     for (const pb of s.placed) {
       if (!pb || !BLOCK_MATS[pb.mat] || !BLOCK_MATS[pb.mat].place) continue;
       if (blockByKey(blockKey(pb.x, pb.y, pb.z))) continue;
-      pushBlock({ x: Number(pb.x), y: Number(pb.y), z: Number(pb.z), mat: pb.mat, hp: BLOCK_MATS[pb.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: 'isle' }, true);
+      const bw = pb.w === 'mc' ? 'mc' : 'isle';
+      pushBlock({ x: Number(pb.x), y: Number(pb.y), z: Number(pb.z), mat: pb.mat, hp: BLOCK_MATS[pb.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: bw }, true);
       if (pb.mat === 'chest') {
         const nb = blocks[blocks.length - 1];
         nb.chest = Array.isArray(pb.chest)
@@ -7384,6 +7553,13 @@ function applySave(s) {
   }
   syncJournalUI();
   syncUI();
+  if (s.player && state.world === 'mc') {
+    const savedGy = Number(s.player.gy);
+    let top = Number.isFinite(savedGy) ? blocksTopUnder(player.x, player.z, savedGy) : -Infinity;
+    if (top === -Infinity) top = mcColumnTopAt(player.x, player.z);
+    if (top > -Infinity) { player.ground = top; player.jumpY = 0; player.velY = 0; player.grounded = true; }
+    statsUpdate();
+  }
 }
 
 async function saveToSlot(i, silent) {
@@ -7415,8 +7591,10 @@ async function loadSlot(i) {
   if (devMode) await dropDevSave();
   const s = await myStore.get(slotKeyFor(menuWorld, i));
   if (!s || typeof s !== 'object') { toast('存档 ' + (i + 1) + ' 是空的'); return; }
+  const targetWorld = menuWorld === 'mc' ? 'mc' : 'isle';
+  // 先切世界再套存档：反过来的话 setWorld 会把存档里的角色位置冲回出生点
+  if (targetWorld !== state.world) setWorld(targetWorld, true);
   applySave(s);
-  if (menuWorld !== state.world || (s.world && s.world !== state.world)) setWorld(menuWorld, true);
   activeSlot = i;
   if (s.name && !profile.bound) {
     profile.name = s.name;
@@ -7434,9 +7612,11 @@ async function startNewGameInSlot(i) {
   if (i < 0 || i >= SLOT_COUNT) return;
   const wasDev = devMode;
   if (wasDev) await dropDevSave();
-  setWorld(menuWorld, true);
-  // 从开发者模式切到正式新游戏：用全新的初始数据，避免把开发者存档里的物品带进正式存档
-  if (wasDev) applySave(freshSaveData(menuWorld));
+  const targetWorld = menuWorld === 'mc' ? 'mc' : 'isle';
+  const switched = targetWorld !== state.world;
+  setWorld(targetWorld, true);
+  // 新游戏用全新的初始数据：不继承另一个世界的物品/花朵/饱食度，也不继承开发者存档的东西
+  if (wasDev || switched) applySave(freshSaveData(targetWorld));
   activeSlot = i;
   await saveToSlot(i, true);
   activeSlot = i;
@@ -7594,6 +7774,10 @@ window.__isle = {
     autoBtn.setAttribute('aria-pressed', String(autoOrbit));
   },
   trigger,
+  toggleScooter,
+  setRiding,
+  get riding() { return riding; },
+  refreshTarget: () => { targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null; promptKeepUntil = 0; updatePrompt(); },
   sitOnStool,
   standUpFromStool,
   openComputerPage,
@@ -7770,7 +7954,7 @@ window.__isle = {
   get ctrlMode() { return ctrlMode; },
   mcTap,
   get bagOpen() { return !bagPanel.hidden; },
-  netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z })),
+  netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z, sc: !!q.sc })),
   createRoom: () => netJoin(randomRoomCode()),
   joinRoom: (code) => netJoin(code),
   leaveRoom: () => netLeave(),
