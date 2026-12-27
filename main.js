@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=48';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=48';
+import { mqttConnect, ntfyConnect } from './net.js?v=49';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=49';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -703,9 +703,6 @@ function buildCottage() {
   lbox(0.47, HOUSE.floorLocal, -0.41, 0.5, 0.22, -0.38, hex('#7a4f33'));
   lbox(0.17, HOUSE.floorLocal, -0.21, 0.2, 0.22, -0.18, hex('#7a4f33'));
   lbox(0.47, HOUSE.floorLocal, -0.21, 0.5, 0.22, -0.18, hex('#7a4f33'));
-  // 桌上的杯子与书
-  lbox(0.19, 0.245, -0.33, 0.235, 0.29, -0.285, hex('#d8d2c6'));
-  lbox(0.19, 0.245, -0.27, 0.26, 0.265, -0.19, hex('#4a6b8a'));
 
   // 小凳
   lbox(0.27, 0.15, 0.0, 0.41, 0.175, 0.14, hex('#8f5f3d'));
@@ -722,23 +719,9 @@ function buildCottage() {
   lbox(0.175, 0.505, -0.45, 0.215, 0.55, -0.4, hex('#5c8a5a'));
   lbox(0.3, 0.505, -0.45, 0.36, 0.555, -0.4, hex('#8a6fa8'));
 
-  // 桌上的提灯（发光，可交互开关）
-  {
-    const lx0 = 0.36, lx1 = 0.42, lz0 = -0.32, lz1 = -0.26, ly0 = 0.245, ly1 = 0.33;
-    const lp = (x, y, z) => P(x, y, z);
-    lbLantern.quad(lp(lx0, ly0, lz1), lp(lx1, ly0, lz1), lp(lx1, ly1, lz1), lp(lx0, ly1, lz1), GLOW);
-    lbLantern.quad(lp(lx0, ly0, lz0), lp(lx0, ly0, lz1), lp(lx0, ly1, lz1), lp(lx0, ly1, lz0), GLOW);
-    lbLantern.quad(lp(lx1, ly0, lz1), lp(lx1, ly0, lz0), lp(lx1, ly1, lz0), lp(lx1, ly1, lz1), GLOW);
-    lbLantern.quad(lp(lx1, ly0, lz0), lp(lx0, ly0, lz0), lp(lx0, ly1, lz0), lp(lx1, ly1, lz0), GLOW);
-    lbLantern.quad(lp(lx0, ly1, lz0), lp(lx1, ly1, lz0), lp(lx1, ly1, lz1), lp(lx0, ly1, lz1), GLOW);
-    lbox(lx0 - 0.01, ly1, lz0 - 0.01, lx1 + 0.01, ly1 + 0.025, lz1 + 0.01, DARK);
-    // 提灯在木地板上投下的一小片暖光
-    lbLantern.quad(P(0.1, HOUSE.floorLocal + 0.008, -0.44), P(0.56, HOUSE.floorLocal + 0.008, -0.44),
-      P(0.56, HOUSE.floorLocal + 0.008, -0.02), P(0.1, HOUSE.floorLocal + 0.008, -0.02), hex('#ffcf85'));
-    // 天花板淡淡的暖光，让室内始终温馨
-    lbLantern.quad(P(-0.55, 0.839, -0.4), P(0.55, 0.839, -0.4),
-      P(0.55, 0.839, 0.4), P(-0.55, 0.839, 0.4), hex('#ffe6b8'));
-  }
+  // 提灯挪到天花板吊灯上（见下方装饰），这里保留天花板暖光
+  lbLantern.quad(P(-0.55, 0.839, -0.4), P(0.55, 0.839, -0.4),
+    P(0.55, 0.839, 0.4), P(-0.55, 0.839, 0.4), hex('#ffe6b8'));
 
   // ---- 更多室内装饰（不改变房子大小，只把屋里布置得更丰富） ----
   {
@@ -770,8 +753,11 @@ function buildCottage() {
     lbox(-0.55, 0.255, -0.2, -0.17, 0.263, -0.18, FABRIC2);
     lbox(-0.53, 0.29, -0.2, -0.45, 0.325, -0.135, hex('#f8f2e4'));
 
-    // 桌子：桌布 + 电脑（显示器 / 键盘 / 鼠标）+ 早餐盘子
-    lbox(0.16, 0.245, -0.42, 0.51, 0.25, -0.17, hex('#dfe9e4'));
+    // 桌子：清空杂物，只留整套电脑外设（奇线机械键盘 + 奇线电竞鼠标）
+    // 大号电竞鼠标垫
+    lbox(0.2, 0.245, -0.37, 0.51, 0.248, -0.17, hex('#1f2a3a'));
+    lbox(0.2, 0.248, -0.37, 0.51, 0.25, -0.362, hex('#3d6fa8'));
+    lbox(0.2, 0.248, -0.178, 0.51, 0.25, -0.17, hex('#3d6fa8'));
     // 显示器外壳、边框、屏幕
     lbox(0.32, 0.28, -0.445, 0.5, 0.45, -0.427, hex('#2e3440'));
     lbox(0.333, 0.292, -0.427, 0.487, 0.44, -0.42, hex('#1b222c'));
@@ -787,19 +773,68 @@ function buildCottage() {
     lbox(0.35, 0.338, -0.413, 0.465, 0.344, -0.407, hex('#eaf6fb'));
     lbox(0.35, 0.326, -0.413, 0.43, 0.332, -0.407, hex('#cfe8f2'));
     lbox(0.35, 0.314, -0.413, 0.445, 0.32, -0.407, hex('#cfe8f2'));
-    // 键盘和鼠标
-    lbox(0.32, 0.25, -0.35, 0.49, 0.256, -0.27, hex('#3a3f47'));
-    lbox(0.33, 0.256, -0.343, 0.48, 0.259, -0.334, hex('#aab3bd'));
-    lbox(0.33, 0.256, -0.329, 0.48, 0.259, -0.32, hex('#9aa3ad'));
-    lbox(0.33, 0.256, -0.315, 0.48, 0.259, -0.306, hex('#aab3bd'));
-    lbox(0.36, 0.256, -0.30, 0.45, 0.259, -0.284, hex('#7f8892'));
-    lbox(0.26, 0.25, -0.335, 0.305, 0.264, -0.29, hex('#4a5058'));
-    lbox(0.275, 0.264, -0.325, 0.29, 0.268, -0.305, hex('#8a94a0'));
-    // 盘子、面包、水果
-    lbox(0.33, 0.25, -0.25, 0.45, 0.26, -0.175, hex('#f2ecdd'));
-    lbox(0.345, 0.26, -0.24, 0.435, 0.275, -0.185, hex('#e6dcc6'));
-    lbox(0.355, 0.275, -0.232, 0.41, 0.305, -0.195, hex('#d9a441'));
-    lbox(0.415, 0.275, -0.228, 0.44, 0.302, -0.2, hex('#d9534f'));
+    // 奇线机械键盘：深色底座 + 一颗颗独立键帽 + RGB 灯带
+    lbox(0.3, 0.249, -0.35, 0.49, 0.255, -0.25, hex('#20252e'));
+    {
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 10; c++) {
+          if (r === 3 && c >= 2 && c <= 7) continue;
+          const x0 = 0.307 + c * 0.018;
+          const z0 = -0.343 + r * 0.023;
+          let kc = '#c6d0da';
+          if (r === 1 && c === 2) kc = '#38e8ff';
+          else if (r === 2 && c >= 3 && c <= 5) kc = '#ff5fb2';
+          else if (c === 9) kc = '#9a7bff';
+          else if (c === 0) kc = '#e8eef5';
+          lbox(x0, 0.255, z0, x0 + 0.015, 0.266, z0 + 0.018, hex(kc));
+        }
+      }
+      lbox(0.335, 0.255, -0.27, 0.46, 0.266, -0.252, hex('#d7e0e8'));
+      lbox(0.3, 0.25, -0.252, 0.49, 0.256, -0.248, hex('#ff5fb2'));
+      lbox(0.3, 0.25, -0.352, 0.49, 0.256, -0.348, hex('#38e8ff'));
+    }
+    // 奇线电竞鼠标：左右按键 + RGB 滚轮 + 侧面/尾部灯带
+    lbox(0.228, 0.246, -0.325, 0.278, 0.262, -0.235, hex('#262c36'));
+    lbox(0.234, 0.262, -0.315, 0.272, 0.272, -0.245, hex('#3a4250'));
+    lbox(0.238, 0.272, -0.298, 0.252, 0.276, -0.258, hex('#dfe7ee'));
+    lbox(0.256, 0.272, -0.298, 0.27, 0.276, -0.258, hex('#dfe7ee'));
+    lbox(0.248, 0.272, -0.308, 0.258, 0.278, -0.282, hex('#38e8ff'));
+    lbox(0.226, 0.248, -0.32, 0.23, 0.258, -0.24, hex('#ff5fb2'));
+    lbox(0.228, 0.246, -0.33, 0.278, 0.258, -0.324, hex('#38e8ff'));
+
+    // 桌旁地上的 5090 电竞机箱（RGB 风扇 + 像素「5090」标识）
+    {
+      const bx0 = 0.475, bx1 = 0.585, bz0 = -0.05, bz1 = 0.17;
+      const by0 = F, by1 = F + 0.42;
+      lbox(bx0, by0, bz0, bx1, by1, bz1, hex('#1a1e26'));
+      lbox(bx0 + 0.005, by0 + 0.015, bz0 - 0.004, bx1 - 0.005, by1 - 0.01, bz1 + 0.004, hex('#242b38'));
+      lbox(bx0 - 0.004, by0 + 0.045, bz0 + 0.018, bx0, by1 - 0.045, bz1 - 0.018, hex('#14263a'));
+      for (const fy of [by0 + 0.07, by0 + 0.275]) {
+        lbox(bx0 - 0.006, fy, 0.055, bx0 - 0.001, fy + 0.14, 0.155, hex('#2bd7ff'));
+        lbox(bx0 - 0.007, fy + 0.038, 0.078, bx0 - 0.001, fy + 0.102, 0.132, hex('#121a26'));
+        lbox(bx0 - 0.008, fy + 0.064, 0.098, bx0 - 0.001, fy + 0.076, 0.112, hex('#ff5fb2'));
+      }
+      lbox(bx0 - 0.011, F + 0.185, 0.022, bx0 - 0.005, F + 0.24, 0.158, hex('#101722'));
+      const digits = ['111100111001111', '111101101101111', '111101111001111', '111101101101111'];
+      const dgx0 = bx0 - 0.014, dgx1 = bx0 - 0.009;
+      for (let d = 0; d < 4; d++) {
+        const pat = digits[d];
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 3; c++) {
+            if (pat[r * 3 + c] !== '1') continue;
+            const z0 = 0.026 + (d * 4 + c) * 0.0075;
+            const y1 = F + 0.232 - r * 0.008;
+            lbox(dgx0, y1 - 0.006, z0, dgx1, y1, z0 + 0.0058, hex('#eaf8ff'));
+          }
+        }
+      }
+      lbox(bx0 - 0.006, by0 + 0.004, bz0 + 0.012, bx0, by0 + 0.02, bz1 - 0.012, hex('#2bd7ff'));
+      lbox(bx0 + 0.025, by1, bz0 + 0.07, bx0 + 0.055, by1 + 0.008, bz0 + 0.1, hex('#ff5fb2'));
+      lbox(bx0 + 0.02, by0 + 0.045, bz1, bx1 - 0.02, by1 - 0.04, bz1 + 0.004, hex('#2a303c'));
+      lbox(bx0 + 0.03, by0 + 0.06, bz1 + 0.003, bx0 + 0.04, by1 - 0.06, bz1 + 0.006, hex('#2bd7ff'));
+      lbox(bx1 - 0.04, by0 + 0.06, bz1 + 0.003, bx1 - 0.03, by1 - 0.06, bz1 + 0.006, hex('#ff5fb2'));
+      lbox(bx0 + 0.01, by0 + 0.02, bz1 + 0.004, bx1 - 0.01, by0 + 0.032, bz1 + 0.007, hex('#dbe7f2'));
+    }
 
     // 后墙：床头装饰画
     lbox(-0.52, 0.5, -0.46, -0.22, 0.68, -0.445, WOOD2);
@@ -2148,6 +2183,8 @@ let pcPageOpen = false;
 let pcReturn = null;
 let pcFsRequested = false;
 let pcEntering = false;
+let pcOrigin = 'pc';
+let phoneOpen = false;
 
 /* ---------- player + collision ---------- */
 
@@ -2219,6 +2256,7 @@ const FURNITURE = [
   { x0: 0.14, x1: 0.53, z0: -0.44, z1: -0.15 },   // 桌
   { x0: 0.26, x1: 0.42, z0: -0.01, z1: 0.15 },    // 凳
   { x0: 0.45, x1: 0.59, z0: 0.27, z1: 0.44 },     // 角落盆栽
+  { x0: 0.45, x1: 0.59, z0: -0.09, z1: 0.19 },    // 5090 电竞机箱
   { x0: -0.6, x1: -0.43, z0: 0.27, z1: 0.44 },    // 门口鞋架
 ];
 
@@ -2350,6 +2388,7 @@ function showHint(text) {
 
 let enteredFirst = false;
 function setMode(m) {
+  if (phoneOpen || pcPageOpen) { if (!(m === 'first' && state.mode === 'first')) return; }
   if (m !== 'first' && sitting) standUpFromStool(true);
   state.mode = m;
   const fp = m === 'first';
@@ -2650,7 +2689,7 @@ stickEl.addEventListener('lostpointercapture', endStick);
 /* ---------- jump + keyboard ---------- */
 
 function doJump() {
-  if (pcPageOpen) return;
+  if (pcPageOpen || phoneOpen) return;
   if (sitting) { standUpFromStool(); return; }
   if (state.mode !== 'first' || !player.grounded) return;
   player.velY = 2.35;
@@ -2665,6 +2704,9 @@ jumpBtn.addEventListener('pointerdown', (e) => {
 
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
+  const tgt = e.target;
+  if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
+  if (pcPageOpen || phoneOpen) return;
   if (e.code === 'Space' && state.mode === 'first') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
@@ -2685,7 +2727,7 @@ window.addEventListener('blur', () => keys.clear());
 /* ---------- 主动交互 ---------- */
 
 const doorHingeW = houseToWorld(-0.25, 0.5);
-const lampW = houseToWorld(0.39, -0.29);
+const lampW = houseToWorld(0.0, 0.11);
 const bedW = houseToWorld(-0.36, -0.29);
 
 function vibrate(style = 'light') {
@@ -2843,9 +2885,17 @@ function standUpFromStool(quiet) {
 }
 function openComputerPage() {
   if (!sitting || pcMc || state.world !== 'isle') return;
+  keys.clear();
+  closeBag();
+  closeCraftPanel();
   pcPageOpen = true;
   const pg = document.getElementById('pcPage');
   if (pg) pg.hidden = false;
+  pcAppState.app = null;
+  pcAppState.peer = null;
+  pcAppState.draft = '';
+  renderPcHome();
+  updateDeviceClocks();
   hideHint();
   sfx('click');
 }
@@ -2853,6 +2903,10 @@ function closeComputerPage() {
   pcPageOpen = false;
   const pg = document.getElementById('pcPage');
   if (pg) pg.hidden = true;
+  pcAppState.app = null;
+  pcAppState.peer = null;
+  pcAppState.draft = '';
+  keys.clear();
 }
 async function enterComputerMc() {
   if (pcMc || pcEntering || state.world === 'mc' || !sitting) return;
@@ -2860,6 +2914,7 @@ async function enterComputerMc() {
   closeComputerPage();
   closeBag();
   closeCraftPanel();
+  pcOrigin = 'pc';
   pcReturn = { slot: activeSlot };
   if (activeSlot >= 0 || activeSlot === DEV_SLOT) {
     try { await saveToSlot(activeSlot, true); } catch (err) { /* ignore */ }
@@ -2884,15 +2939,67 @@ async function enterComputerMc() {
   sfx('click');
   toast('进入我的世界 · 点顶部的「退出」回浮空岛');
 }
+async function enterPhoneMc() {
+  if (pcMc || pcEntering || state.world === 'mc' || !phoneOpen) return;
+  pcEntering = true;
+  closePhonePage();
+  closeBag();
+  closeCraftPanel();
+  pcOrigin = 'phone';
+  pcReturn = {
+    slot: activeSlot,
+    x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch,
+    mode: state.mode,
+  };
+  if (activeSlot >= 0 || activeSlot === DEV_SLOT) {
+    try { await saveToSlot(activeSlot, true); } catch (err) { /* ignore */ }
+  }
+  pcEntering = false;
+  activeSlot = -1;
+  sitting = false;
+  pcMc = true;
+  document.body.classList.add('pc-mc');
+  const eb = document.getElementById('pcExitBtn');
+  if (eb) eb.hidden = false;
+  setWorld('mc', true);
+  if (state.mode !== 'first') setMode('first');
+  pcFsRequested = false;
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      pcFsRequested = true;
+      const r = document.documentElement.requestFullscreen();
+      if (r && r.catch) r.catch(() => { pcFsRequested = false; });
+    }
+  } catch (err) { pcFsRequested = false; }
+  sfx('click');
+  toast('从手机进入我的世界 · 点顶部「退出」回浮空岛');
+}
 async function exitComputerMc() {
   if (!pcMc) return;
   pcMc = false;
+  const origin = pcOrigin;
+  pcOrigin = 'pc';
   document.body.classList.remove('pc-mc');
   const eb = document.getElementById('pcExitBtn');
   if (eb) eb.hidden = true;
   setWorld('isle', true);
-  if (state.mode !== 'first') setMode('first');
-  sitOnStool(true);
+  if (origin === 'phone') {
+    if (pcReturn) {
+      player.x = Number(pcReturn.x) || 0;
+      player.z = Number(pcReturn.z) || 0;
+      player.yaw = Number(pcReturn.yaw) || 0;
+      player.pitch = Number(pcReturn.pitch) || 0;
+      player.jumpY = 0;
+      player.velY = 0;
+      player.grounded = true;
+      player.ground = groundAt(player.x, player.z);
+    }
+    if (pcReturn && pcReturn.mode === 'orbit') setMode('orbit');
+    else if (state.mode !== 'first') setMode('first');
+  } else {
+    if (state.mode !== 'first') setMode('first');
+    sitOnStool(true);
+  }
   if (pcReturn && Number.isInteger(pcReturn.slot)) activeSlot = pcReturn.slot;
   pcReturn = null;
   if (pcFsRequested && document.fullscreenElement && document.exitFullscreen) {
@@ -2900,7 +3007,7 @@ async function exitComputerMc() {
   }
   pcFsRequested = false;
   sfx('click');
-  toast('退出电脑，回到浮空岛的凳子上');
+  toast(origin === 'phone' ? '退出我的世界，回到浮空岛' : '退出电脑，回到浮空岛的凳子上');
   if (activeSlot >= 0 || activeSlot === DEV_SLOT) {
     try { await saveToSlot(activeSlot, true); } catch (err) { /* ignore */ }
   }
@@ -2957,7 +3064,7 @@ function updateAttackLabel() {
   attackLabel.textContent = blk ? '挖掘' : '攻击';
 }
 function updatePrompt() {
-  if (state.mode !== 'first' || sleepAnim || journalOpen || pcPageOpen) {
+  if (state.mode !== 'first' || sleepAnim || journalOpen || pcPageOpen || phoneOpen) {
     setPrompt(null);
     return;
   }
@@ -3011,13 +3118,13 @@ function updatePrompt() {
   }
 }
 function trigger() {
-  if (pcPageOpen) return;
+  if (pcPageOpen || phoneOpen) return;
   if (promptTarget) { promptTarget.act(); return; }
   if (curTool === 'build') tryPlace();
 }
 // ---- 我的世界式操作：左键攻击/挖掘（按住连续），右键使用/放置 ----
 function attackHit() {
-  if (state.mode !== 'first' || sleepAnim || journalOpen || sitting || pcPageOpen) return;
+  if (state.mode !== 'first' || sleepAnim || journalOpen || sitting || pcPageOpen || phoneOpen) return;
   if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     mineSwing();
     return;
@@ -3205,7 +3312,10 @@ const net = {
   clientId: Math.random().toString(36).slice(2, 10),
   conns: [],
   seq: 0,
-  lastSeq: new Map(),
+  sid: Math.random().toString(36).slice(2, 10), // 本次打开页面的会话号（重连/刷新后换新）
+  sessionSeq: new Map(),
+  attempt: 0,
+  retryTimer: 0,
   lastPos: 0,
   lastPosSig: '',
   lastPosAt: 0,
@@ -3243,7 +3353,7 @@ function netInviteLink() {
 function netSend(obj, opts) {
   if (!net.room) return;
   const onlyMqtt = !!(opts && opts.onlyMqtt);
-  const msg = Object.assign({ id: net.clientId, seq: ++net.seq }, obj);
+  const msg = Object.assign({ id: net.clientId, sid: net.sid, seq: ++net.seq }, obj);
   const payload = JSON.stringify(msg);
   for (const c of net.conns) {
     if (!c.alive) continue;
@@ -3277,17 +3387,30 @@ function netRenderUI() {
   }
 }
 let netLastReplyAt = 0;
+let netReplyTimer = 0;
 function netReplyHello() {
   const now = performance.now();
-  if (now - netLastReplyAt < 1200) return;
-  netLastReplyAt = now;
-  netSendHello();
+  const wait = Math.max(0, 300 - (now - netLastReplyAt));
+  if (wait <= 0) {
+    clearTimeout(netReplyTimer);
+    netReplyTimer = 0;
+    netLastReplyAt = now;
+    netSendHello();
+    return;
+  }
+  if (netReplyTimer) return;
+  netReplyTimer = setTimeout(() => {
+    netReplyTimer = 0;
+    netLastReplyAt = performance.now();
+    netSendHello();
+  }, wait);
 }
 function netAddPeer(id, name, color) {
   if (id === net.clientId) return;
   const old = net.peers.get(id);
   if (old) {
     old.name = name || old.name;
+    old.last = performance.now();
     return;
   }
   net.peers.set(id, {
@@ -3307,7 +3430,7 @@ function netRemovePeer(id) {
   const pr = net.peers.get(id);
   if (!pr) return;
   net.peers.delete(id);
-  net.lastSeq.delete(id);
+  net.sessionSeq.delete(id);
   sfx('leave');
   toast(pr.name + ' 离开了');
   netRenderUI();
@@ -3320,25 +3443,40 @@ function netHandleMessage(topic, payload) {
   // 收到任何消息（包括自己消息的回显）都说明通道还活着
   netLastAliveAt = performance.now();
   if (msg.id === net.clientId) return;
-  // 多条通道会收到同一消息的副本，按 seq 去重
-  const last = net.lastSeq.get(msg.id) || 0;
-  if (msg.seq && msg.seq <= last) return;
-  net.lastSeq.set(msg.id, msg.seq || last + 1);
+  // 多条通道会重复收到同一条消息：按「玩家 + 本次会话」去重。
+  // 同一玩家刷新页面/重连后 sid 变了，seq 会从 1 重新开始，不会被当成旧消息丢掉。
+  const sid = msg.sid || 'legacy';
+  const ss = net.sessionSeq.get(msg.id);
+  const newSession = !ss || ss.sid !== sid;
+  if (!newSession) {
+    if (msg.seq && msg.seq <= ss.last) return;
+    if (msg.seq) ss.last = msg.seq;
+  } else {
+    net.sessionSeq.set(msg.id, { sid, last: msg.seq || 1 });
+  }
+  const knownPeer = net.peers.get(msg.id);
+  if (knownPeer) knownPeer.last = performance.now();
   if (msg.t === 'hello') {
     const isNew = !net.peers.has(msg.id);
     netAddPeer(msg.id, msg.name, msg.color);
     const hp = net.peers.get(msg.id);
-    if (hp) hp.w = msg.w || hp.w || 'isle';
-    if (isNew) netReplyHello();
+    if (hp) {
+      hp.w = msg.w || hp.w || 'isle';
+      hp.last = performance.now();
+      if (msg.name) hp.name = msg.name;
+    }
+    if (isNew || newSession) netReplyHello();
   } else if (msg.t === 'pos') {
     const pr = net.peers.get(msg.id);
-    if (!pr) return;
+    if (!pr) { netReplyHello(); return; }
     pr.x = msg.x; pr.z = msg.z; pr.yaw = msg.yaw; pr.jy = msg.jy || 0;
     pr.mv = !!msg.mv; pr.sw = !!msg.sw;
     pr.w = msg.w || pr.w || 'isle';
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
+  } else if (msg.t === 'im') {
+    imHandleIncoming(msg);
   } else if (msg.t === 'tree') {
     const tr = TREES[msg.i];
     if (tr && tr.alive) {
@@ -3379,16 +3517,21 @@ function netHandleMessage(topic, payload) {
 }
 function netDisconnect(quiet) {
   netAnnounced = false;
-  netAnnounced = false;
   netWasDown = false;
+  clearTimeout(net.retryTimer);
+  net.retryTimer = 0;
+  clearTimeout(netReplyTimer);
+  netReplyTimer = 0;
   const conns = net.conns;
   net.conns = [];
   for (const c of conns) {
+    c.retired = true;
     try { c.m.close(); } catch (err) { /* ignore */ }
   }
   net.room = null;
   net.peers.clear();
-  net.lastSeq.clear();
+  net.sessionSeq.clear();
+  net.attempt = 0;
   netSetStatus('off');
   netRenderUI();
   if (!quiet) toast('已离开房间');
@@ -3397,55 +3540,69 @@ let netAnnounced = false;
 let netWasDown = false;
 let netLastAliveAt = 0;
 function netStartConnections() {
-  for (const c of net.conns) {
+  const oldConns = net.conns;
+  for (const c of oldConns) {
+    c.retired = true;
     try { c.m.close(); } catch (err) { /* ignore */ }
   }
-  net.conns = [];
-  setTimeout(() => {
-    if (net.room && !net.conns.some((c) => c.alive)) {
-      toast('联机服务器连不上，请换网络再试');
-      net.room = null;
-      netSetStatus('off');
-      netRenderUI();
-      netStatusEl.textContent = '连接失败 · 当前网络可能屏蔽了联机通道，换网络再试';
-    }
-  }, 12000);
+  const conns = [];
+  net.conns = conns;
+  clearTimeout(net.retryTimer);
+  net.retryTimer = 0;
+
   for (const def of NET_BROKER_URLS) {
     const conn = { kind: def.kind, m: null, alive: false };
+    const isCurrent = () => net.conns === conns && !conn.retired;
     const onOpen = () => {
+      if (!isCurrent()) return;
       if (net.room === null) return;
       if (conn.m && conn.m.subscribe) conn.m.subscribe(netTopic());
       conn.alive = true;
+      net.attempt = 0;
       netLastAliveAt = performance.now();
       if (!netAnnounced) {
         netAnnounced = true;
         netSetStatus('on');
         netRenderUI();
         toast('已进入房间 ' + net.room);
+        netSendHello();
       } else if (netWasDown) {
         netWasDown = false;
         netSetStatus('on');
         toast('联机已恢复');
+        netSendHello();
       } else {
         netSetStatus('on');
+        netSendHello();
       }
-      netSendHello();
     };
-    const onMessage = (topic, payload) => netHandleMessage(topic, payload);
+    const onMessage = (topic, payload) => { if (!isCurrent()) return; netHandleMessage(topic, payload); };
     const onClose = () => {
+      if (!isCurrent()) return;
       conn.alive = false;
-      if (net.room && netAnnounced && !net.conns.some((c) => c.alive)) {
+      if (net.room && netAnnounced && !conns.some((c) => c.alive)) {
         netWasDown = true;
         netStatusEl.textContent = '连接中断，正在重连…';
       }
     };
     const m = def.kind === 'ntfy'
-      ? ntfyConnect(netTopic(), { onOpen, onMessage })
+      ? ntfyConnect(netTopic(), { onOpen, onMessage, onClose, onError: () => {} })
       : mqttConnect(def.url, { onOpen, onMessage, onClose, onError: () => {} });
     conn.m = m;
-    net.conns.push(conn);
+    conns.push(conn);
   }
+
+  // 通道迟迟没连上：不放弃房间，稍后自动重建重试（间隔逐步拉长）
+  const waitMs = Math.min(16000, 5000 + net.attempt * 2500);
+  net.retryTimer = setTimeout(() => {
+    if (!net.room || net.conns !== conns) return;
+    if (conns.some((c) => c.alive && c.m && c.m.alive)) return;
+    net.attempt++;
+    netStatusEl.textContent = '联机连接重试中…（第 ' + net.attempt + ' 次）';
+    netStartConnections();
+  }, waitMs);
 }
+
 function netJoin(room) {
   if (!room) return;
   room = room.toUpperCase();
@@ -3455,6 +3612,13 @@ function netJoin(room) {
   }
   netDisconnect(true);
   net.room = room;
+  net.attempt = 0;
+  net.lastPos = 0;
+  net.lastPosSig = '';
+  net.lastPosAt = 0;
+  net.lastNtfyPos = 0;
+  net.lastNtfyHello = 0;
+  netLastAliveAt = 0;
   netSetStatus('connecting');
   netRenderUI();
   netStartConnections();
@@ -3493,6 +3657,9 @@ function netShareLink() {
   }
 }
 function netLeave() {
+  if (net.room) {
+    try { netSend({ t: 'bye' }); } catch (err) { /* ignore */ }
+  }
   netDisconnect(false);
 }
 netBtn.addEventListener('click', openNetPanel);
@@ -3516,18 +3683,18 @@ setInterval(() => {
   // 位置没变化就降频：每 2.2 秒补一发心跳即可，省流量省电
   const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0);
   if (sig === net.lastPosSig && now - net.lastPosAt < 2200) return;
-  if (sig !== net.lastPosSig) net.lastPosAt = now;
+  net.lastPosAt = now;
   net.lastPosSig = sig;
   net.lastPos = now;
-  // MQTT 通道高频同步；ntfy 有限流，每 1 秒补一发
-  const full = now - net.lastNtfyPos > 1000;
+  // MQTT 通道高频同步；ntfy 有限流，约每 2 秒补发一次
+  const full = now - net.lastNtfyPos > 2000;
   if (full) net.lastNtfyPos = now;
   netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, w: state.world }, { onlyMqtt: !full });
 }, 150);
 setInterval(() => {
   if (net.status === 'on' && net.room) {
     const now = performance.now();
-    if (now - net.lastNtfyHello > 6000) {
+    if (now - net.lastNtfyHello > 8000) {
       net.lastNtfyHello = now;
       netSendHello();
     } else {
@@ -3536,7 +3703,7 @@ setInterval(() => {
     const kinds = [...new Set(net.conns.filter((c) => c.alive).map((c) => c.kind === 'ntfy' ? 'ntfy' : 'mqtt'))];
     netStatusEl.textContent = '已连接 · 房间 ' + net.room + (kinds.length ? ' · 通道 ' + kinds.join('+') : '');
     for (const pr of [...net.peers.values()]) {
-      if (now - pr.last > 15000) netRemovePeer(pr.id);
+      if (now - pr.last > 20000) netRemovePeer(pr.id);
     }
   }
 }, 3000);
@@ -3547,20 +3714,21 @@ setInterval(() => {
     }
   }
   // 看门狗：在房间里但长时间没有任何动静 → 重建全部连接
-  if (net.status === 'on' && net.room && performance.now() - netLastAliveAt > 25000) {
+  if (net.status === 'on' && net.room && performance.now() - netLastAliveAt > 20000) {
     netWasDown = true;
     netStatusEl.textContent = '连接中断，正在重连…';
     toast('联机连接不稳定，正在重连…');
     netStartConnections();
   }
-}, 20000);
+}, 8000);
 
-// 页面回到前台时补一次心跳；通道全灭则重建
+// 页面回到前台时补一次心跳；通道全灭或太久没消息则重建
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && net.status === 'on' && net.room) {
+  if (document.visibilityState !== 'visible' || !net.room) return;
+  if (net.status === 'on' || net.status === 'connecting') {
     netSendHello();
     netLastAliveAt = performance.now();
-    if (!net.conns.some((c) => c.alive)) netStartConnections();
+    if (!net.conns.some((c) => c.alive && c.m && c.m.alive) || net.status === 'connecting') netStartConnections();
   }
 });
 window.addEventListener('beforeunload', () => {
@@ -5446,6 +5614,11 @@ function updatePlayer(dt) {
     player.moving = false;
     return;
   }
+  // 打开电脑页面 / 手机时，游戏角色站着不动
+  if (pcPageOpen || phoneOpen) {
+    player.moving = false;
+    return;
+  }
   // 坐在凳子上：不会走动；推摇杆/按方向键就站起来
   if (sitting) {
     player.moving = false;
@@ -6587,18 +6760,509 @@ if (showFpsBtn) showFpsBtn.addEventListener('click', () => {
   settingsChanged(true);
 });
 
-/* ---------- 小屋电脑页面 / 退出按钮 ---------- */
-{
-  const pcEnterBtn = document.getElementById('pcEnterBtn');
-  const pcPageClose = document.getElementById('pcPageClose');
-  const pcExitBtn = document.getElementById('pcExitBtn');
-  if (pcEnterBtn) pcEnterBtn.addEventListener('click', () => { enterComputerMc(); });
-  if (pcPageClose) pcPageClose.addEventListener('click', () => { closeComputerPage(); });
-  if (pcExitBtn) pcExitBtn.addEventListener('click', () => { exitComputerMc(); });
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && pcPageOpen) closeComputerPage();
-  });
+/* ---------- 电脑桌面 / 手机 / 应用（我的世界、微信、QQ、短信、设置等） ---------- */
+const DEVICE_APPS = [
+  { id: 'mc', name: '我的世界', icon: '🟩', color: '#3f9b4a' },
+  { id: 'wechat', name: '微信', icon: '💬', color: '#1fbf5f' },
+  { id: 'qq', name: 'QQ', icon: '🐧', color: '#2b8cf0' },
+  { id: 'sms', name: '短信', icon: '✉️', color: '#e0962e' },
+  { id: 'settings', name: '设置', icon: '⚙️', color: '#6c7a8c' },
+  { id: 'browser', name: '浏览器', icon: '🌐', color: '#3f8fd6' },
+  { id: 'calc', name: '计算器', icon: '🧮', color: '#8a6fa8' },
+  { id: 'notes', name: '记事本', icon: '📝', color: '#c9a24b' },
+  { id: 'gallery', name: '相册', icon: '🖼️', color: '#c95a44' },
+  { id: 'pc', name: '此电脑', icon: '💻', color: '#4d5d76' },
+  { id: 'bin', name: '回收站', icon: '🗑️', color: '#5d6875' },
+];
+const APP_BY_ID = {};
+for (const a of DEVICE_APPS) APP_BY_ID[a.id] = a;
+const MESSAGING_APPS = ['wechat', 'qq', 'sms'];
+const APP_NAMES = { wechat: '微信', qq: 'QQ', sms: '短信' };
+// 聊天记录：chatStore[app][好友id] = [{from:'me'|'peer', text, ts, name}]
+const chatStore = { wechat: {}, qq: {}, sms: {} };
+const imNames = {};
+const imUnread = { wechat: 0, qq: 0, sms: 0 };
+const uiState = {
+  rgb: true,
+  notes: '浮空岛小笔记：\n1. 晚上丧尸会出来，小屋是安全屋\n2. 火把照亮的地方不刷丧尸\n3. 在矿区挖矿、砍树都有材料\n4. 记得多存点面包和烤肉\n5. 电脑和手机上都能给联机好友发消息',
+};
+const pcAppState = { app: null, peer: null, draft: '', calc: { display: '0', prev: null, op: null, waiting: false } };
+const phoneAppState = { app: null, peer: null, draft: '', calc: { display: '0', prev: null, op: null, waiting: false } };
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+function currentClockText() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function updateDeviceClocks() {
+  const txt = currentClockText();
+  for (const id of ['pcClock', 'pcClock2', 'phoneClock', 'phoneClockBig']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  }
+}
+setInterval(updateDeviceClocks, 15000);
+
+function deviceState(platform) {
+  return platform === 'pc' ? pcAppState : phoneAppState;
+}
+function appIconHTML(a, platform) {
+  const unread = MESSAGING_APPS.includes(a.id) ? (imUnread[a.id] || 0) : 0;
+  const badge = unread > 0 ? '<span class="app-badge">' + (unread > 99 ? '99+' : unread) + '</span>' : '';
+  return '<button class="app-icon" type="button" data-app="' + a.id + '" data-platform="' + platform + '">'
+    + '<span class="app-ico" style="--app-color:' + a.color + '">' + a.icon + '</span>'
+    + '<span>' + a.name + '</span>' + badge + '</button>';
+}
+function renderDeviceIcons(platform) {
+  const el = document.getElementById(platform === 'pc' ? 'pcIcons' : 'phoneIcons');
+  if (el) el.innerHTML = DEVICE_APPS.map((a) => appIconHTML(a, platform)).join('');
+}
+function updateAppBadges() {
+  renderDeviceIcons('pc');
+  renderDeviceIcons('phone');
+}
+
+function renderPcHome() {
+  pcAppState.app = null;
+  pcAppState.peer = null;
+  pcAppState.draft = '';
+  const home = document.getElementById('pcHome');
+  const view = document.getElementById('pcAppView');
+  if (home) home.hidden = false;
+  if (view) view.hidden = true;
+  const task = document.getElementById('pcTaskLabel');
+  if (task) task.textContent = '桌面';
+  renderDeviceIcons('pc');
+  updateDeviceClocks();
+}
+function renderPhoneHome() {
+  phoneAppState.app = null;
+  phoneAppState.peer = null;
+  phoneAppState.draft = '';
+  const home = document.getElementById('phoneHome');
+  const view = document.getElementById('phoneAppView');
+  if (home) home.hidden = false;
+  if (view) view.hidden = true;
+  renderDeviceIcons('phone');
+  updateDeviceClocks();
+}
+function openPcApp(appId) {
+  if (!APP_BY_ID[appId]) return;
+  pcAppState.app = appId;
+  pcAppState.peer = null;
+  pcAppState.draft = '';
+  if (MESSAGING_APPS.includes(appId)) imUnread[appId] = 0;
+  updateAppBadges();
+  const home = document.getElementById('pcHome');
+  const view = document.getElementById('pcAppView');
+  if (home) home.hidden = true;
+  if (view) view.hidden = false;
+  const titleEl = document.getElementById('pcAppTitle');
+  if (titleEl) titleEl.textContent = APP_BY_ID[appId].icon + ' ' + APP_BY_ID[appId].name;
+  const metaEl = document.getElementById('pcAppMeta');
+  if (metaEl) {
+    if (MESSAGING_APPS.includes(appId)) {
+      metaEl.textContent = net.status === 'on' ? ('已联机 · 房间 ' + net.room) : '未联机';
+    } else if (appId === 'mc') metaEl.textContent = '全屏模式';
+    else metaEl.textContent = '奇线 OS';
+  }
+  const task = document.getElementById('pcTaskLabel');
+  if (task) task.textContent = APP_BY_ID[appId].name;
+  renderAppBody('pc');
+  sfx('click');
+}
+function openPhoneApp(appId) {
+  if (!APP_BY_ID[appId]) return;
+  phoneAppState.app = appId;
+  phoneAppState.peer = null;
+  phoneAppState.draft = '';
+  if (MESSAGING_APPS.includes(appId)) imUnread[appId] = 0;
+  updateAppBadges();
+  const home = document.getElementById('phoneHome');
+  const view = document.getElementById('phoneAppView');
+  if (home) home.hidden = true;
+  if (view) view.hidden = false;
+  const titleEl = document.getElementById('phoneAppTitle');
+  if (titleEl) titleEl.textContent = APP_BY_ID[appId].icon + ' ' + APP_BY_ID[appId].name;
+  renderAppBody('phone');
+  sfx('click');
+}
+function openPhonePage() {
+  if (pcMc || pcPageOpen || phoneOpen) return;
+  keys.clear();
+  phoneOpen = true;
+  phoneAppState.app = null;
+  phoneAppState.peer = null;
+  phoneAppState.draft = '';
+  const pg = document.getElementById('phonePage');
+  if (pg) pg.hidden = false;
+  renderPhoneHome();
+  updateDeviceClocks();
+  hideHint();
+  sfx('click');
+}
+function closePhonePage() {
+  if (!phoneOpen && (() => { const p = document.getElementById('phonePage'); return !p || p.hidden; })()) return;
+  phoneOpen = false;
+  const pg = document.getElementById('phonePage');
+  if (pg) pg.hidden = true;
+  phoneAppState.app = null;
+  phoneAppState.peer = null;
+  phoneAppState.draft = '';
+  keys.clear();
+}
+
+function renderAppBody(platform) {
+  const st = deviceState(platform);
+  const body = document.getElementById(platform === 'pc' ? 'pcAppBody' : 'phoneAppBody');
+  if (!body) return;
+  const app = st.app;
+  if (!app) { body.innerHTML = ''; return; }
+  if (app === 'mc') renderMcApp(platform, body);
+  else if (MESSAGING_APPS.includes(app)) renderImApp(platform, body, app);
+  else if (app === 'settings') renderSettingsApp(platform, body);
+  else if (app === 'pc') renderPcInfoApp(body);
+  else if (app === 'browser') renderBrowserApp(body);
+  else if (app === 'calc') renderCalcApp(platform, body);
+  else if (app === 'notes') renderNotesApp(body);
+  else if (app === 'gallery') renderGalleryApp(body);
+  else if (app === 'bin') renderBinApp(body);
+  else body.innerHTML = '<div class="im-hint">这个应用还没有内容</div>';
+}
+
+function renderMcApp(platform, body) {
+  const inMc = state.world === 'mc';
+  body.innerHTML = '<div class="mc-app">'
+    + '<div class="mc-sub">MINECRAFT · 方块世界</div>'
+    + '<div class="mc-blocks"><i style="background:#6fcf5a"></i><i style="background:#8f887e"></i><i style="background:#6d4c34"></i><i style="background:#6fc6e8"></i></div>'
+    + '<div class="mc-logo">我的世界</div>'
+    + (inMc
+      ? '<div class="mc-tip">你已经在我的世界里了</div>'
+      : '<button class="mc-play-btn" type="button" data-action="enter-mc" data-platform="' + platform + '">▶ 点击进入我的世界</button>'
+        + '<div class="mc-tip">进入后全屏放大 · 顶部有「退出」可回到浮空岛</div>')
+    + '</div>';
+}
+
+function renderSettingsApp(platform, body) {
+  const netTxt = net.status === 'on'
+    ? ('已连接 · 房间 ' + net.room + ' · 在线 ' + (net.peers.size + 1) + ' 人')
+    : (net.status === 'connecting' ? '连接中…' : '未联机');
+  body.innerHTML = '<div class="app-block">'
+    + '<h3 class="app-h">设置</h3>'
+    + '<div class="app-row"><span>设备</span><span>' + (platform === 'pc' ? '奇线电竞主机' : '奇线手机') + '</span></div>'
+    + '<div class="app-row"><span>外设</span><span>' + (platform === 'pc' ? '奇线电竞鼠标 · 奇线机械键盘' : '触控屏 · 奇线系统') + '</span></div>'
+    + '<div class="app-row"><span>系统</span><span>奇线 OS 1.0</span></div>'
+    + '<div class="app-row"><span>游戏画质</span><span>' + QUALITY_LABEL[settings.quality] + ' · ' + settings.fps + ' 帧上限</span></div>'
+    + '<div class="app-row"><span>视野 / 灵敏度</span><span>' + settings.fov + '° · ' + Number(settings.sens).toFixed(1) + '×</span></div>'
+    + '<div class="app-row"><span>联机状态</span><span>' + escHtml(netTxt) + '</span></div>'
+    + '<div class="app-row"><span>键鼠灯效</span><span>' + (uiState.rgb ? '开启' : '关闭') + '</span></div>'
+    + '<button class="app-btn" type="button" data-action="toggle-rgb" data-platform="' + platform + '">' + (uiState.rgb ? '关闭灯效' : '开启灯效') + '</button>'
+    + '<div class="app-tip">微信 / QQ / 短信：联机后可以给好友发消息。</div>'
+    + '</div>';
+}
+function renderPcInfoApp(body) {
+  body.innerHTML = '<div class="app-block">'
+    + '<h3 class="app-h">此电脑 · 奇线电竞主机</h3>'
+    + '<div class="app-row"><span>显卡</span><span>RTX 5090 24GB</span></div>'
+    + '<div class="app-row"><span>处理器</span><span>奇线 X9 16 核</span></div>'
+    + '<div class="app-row"><span>内存</span><span>64GB DDR5</span></div>'
+    + '<div class="app-row"><span>硬盘</span><span>2TB NVMe</span></div>'
+    + '<div class="app-row"><span>显示器</span><span>奇线 4K 240Hz</span></div>'
+    + '<div class="app-row"><span>外设</span><span>奇线电竞鼠标 · 奇线机械键盘</span></div>'
+    + '<div class="app-row"><span>机箱</span><span>5090 侧透 RGB 机箱（桌旁）</span></div>'
+    + '<div class="app-tip">机箱就放在小屋桌子旁边，带 RGB 风扇和「5090」像素标识。</div>'
+    + '</div>';
+}
+function renderBrowserApp(body) {
+  body.innerHTML = '<div class="app-block">'
+    + '<h3 class="app-h">浮空岛 Wiki</h3>'
+    + '<div class="app-tip">🔒 https://float-isle.local/wiki</div>'
+    + '<ul class="wiki-list">'
+    + '<li>小屋是安全屋，丧尸进不来。</li>'
+    + '<li>火把照亮的地方不会刷新丧尸。</li>'
+    + '<li>矿区里的石头、木头、矿石、苔藓 30 秒会重新长出来。</li>'
+    + '<li>砍树掉 5 个木料，5 秒后树会重新长出来。</li>'
+    + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
+    + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
+    + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
+    + '</ul></div>';
+}
+const CALC_KEYS = [
+  ['C', 'op'], ['⌫', 'op'], ['%', 'op'], ['÷', 'op'],
+  ['7', ''], ['8', ''], ['9', ''], ['×', 'op'],
+  ['4', ''], ['5', ''], ['6', ''], ['−', 'op'],
+  ['1', ''], ['2', ''], ['3', ''], ['+', 'op'],
+  ['0', ''], ['.', ''], ['=', 'eq'],
+];
+function renderCalcApp(platform, body) {
+  const st = deviceState(platform);
+  body.innerHTML = '<div class="calc-app">'
+    + '<div class="calc-display" data-calc-display>' + escHtml(st.calc.display) + '</div>'
+    + '<div class="calc-grid">'
+    + CALC_KEYS.map(([k, cls]) => '<button class="calc-key ' + cls + '" type="button" data-calc="' + escHtml(k) + '">' + k + '</button>').join('')
+    + '</div></div>';
+}
+function calcPress(platform, key) {
+  const st = deviceState(platform);
+  const c = st.calc;
+  const apply = (a, b, op) => {
+    if (op === '+') return a + b;
+    if (op === '−') return a - b;
+    if (op === '×') return a * b;
+    if (op === '÷') return b === 0 ? NaN : a / b;
+    return b;
+  };
+  const show = (v) => {
+    if (!Number.isFinite(v)) { c.display = '错误'; return; }
+    let s = String(Math.round(v * 1e10) / 1e10);
+    if (s.length > 14) s = s.slice(0, 14);
+    c.display = s;
+  };
+  if (key === 'C') { c.display = '0'; c.prev = null; c.op = null; c.waiting = false; }
+  else if (key === '⌫') { c.display = c.display.length > 1 && c.display !== '错误' ? c.display.slice(0, -1) : '0'; }
+  else if (key === '%') { const v = parseFloat(c.display); if (Number.isFinite(v)) show(v / 100); c.waiting = false; }
+  else if (key === '+' || key === '−' || key === '×' || key === '÷') {
+    const v = parseFloat(c.display);
+    if (c.op !== null && c.prev !== null && !c.waiting) { const r = apply(c.prev, v, c.op); c.prev = r; show(r); }
+    else c.prev = Number.isFinite(v) ? v : 0;
+    c.op = key;
+    c.waiting = true;
+  } else if (key === '=') {
+    const v = parseFloat(c.display);
+    if (c.op !== null && c.prev !== null) { const r = apply(c.prev, v, c.op); c.prev = null; c.op = null; c.waiting = true; show(r); }
+  } else if (key === '.') {
+    if (c.waiting || c.display === '错误') { c.display = '0.'; c.waiting = false; }
+    else if (!c.display.includes('.')) c.display += '.';
+  } else if (/^[0-9]$/.test(key)) {
+    if (c.display === '错误') c.display = '0';
+    if (c.waiting) { c.display = key; c.waiting = false; }
+    else if (c.display === '0') c.display = key;
+    else if (c.display.replace('-', '').replace('.', '').length < 12) c.display += key;
+  }
+  const body = document.getElementById(platform === 'pc' ? 'pcAppBody' : 'phoneAppBody');
+  const disp = body && body.querySelector('[data-calc-display]');
+  if (disp) disp.textContent = c.display;
+  sfx('click');
+}
+function renderNotesApp(body) {
+  body.innerHTML = '<div class="app-block"><h3 class="app-h">记事本</h3>'
+    + '<textarea class="notes-area" data-notes spellcheck="false">' + escHtml(uiState.notes) + '</textarea>'
+    + '<div class="app-tip">自动保存在这次游戏里</div></div>';
+}
+function renderGalleryApp(body) {
+  body.innerHTML = '<div class="app-block"><h3 class="app-h">相册</h3><div class="gallery-grid">'
+    + '<div class="gallery-card g1"><b>🌅</b>浮空岛日出</div>'
+    + '<div class="gallery-card g2"><b>🏠</b>小屋和电脑</div>'
+    + '<div class="gallery-card g3"><b>⛏️</b>夜晚的矿区</div>'
+    + '<div class="gallery-card g4"><b>🌼</b>外圈森林</div>'
+    + '</div></div>';
+}
+function renderBinApp(body) {
+  body.innerHTML = '<div class="app-block"><h3 class="app-h">回收站</h3>'
+    + '<div class="im-hint im-empty">回收站是空的。</div></div>';
+}
+
+function getImContacts(app) {
+  const map = new Map();
+  if (net.room) {
+    for (const pr of net.peers.values()) {
+      map.set(pr.id, { id: pr.id, name: pr.name || imNames[pr.id] || '好友', online: net.status === 'on' });
+    }
+  }
+  const store = chatStore[app] || {};
+  for (const id of Object.keys(store)) {
+    if (!map.has(id)) map.set(id, { id, name: imNames[id] || '好友', online: false });
+  }
+  return [...map.values()];
+}
+function renderImApp(platform, body, app) {
+  const st = deviceState(platform);
+  const appName = APP_NAMES[app];
+  const contacts = getImContacts(app);
+  if (st.peer) {
+    const c = contacts.find((x) => x.id === st.peer) || { id: st.peer, name: imNames[st.peer] || '好友', online: false };
+    const msgs = (chatStore[app] && chatStore[app][st.peer]) || [];
+    let msgHtml = '';
+    if (!msgs.length) {
+      msgHtml = '<div class="im-hint im-empty">' + (c.online ? '和 ' + escHtml(c.name) + ' 打个招呼吧！' : '还没有聊天记录') + '</div>';
+    } else {
+      for (const m of msgs) {
+        const d = new Date(m.ts || Date.now());
+        const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        msgHtml += '<div class="im-msg ' + (m.from === 'me' ? 'me' : 'peer') + '">' + escHtml(m.text)
+          + '<small>' + (m.from === 'me' ? '我' : escHtml(c.name)) + ' · ' + hh + '</small></div>';
+      }
+    }
+    body.innerHTML = '<div class="im-app ' + app + '">'
+      + '<div class="im-head"><button class="im-linkbtn" type="button" data-action="im-back" data-platform="' + platform + '">← 好友列表</button>'
+      + '<span class="im-title">' + escHtml(c.name) + (c.online ? ' · 在线' : ' · 离线') + '</span></div>'
+      + '<div class="im-msgs" data-im-msgs>' + msgHtml + '</div>'
+      + '<div class="im-input-row"><input class="im-input" data-im-input maxlength="120" placeholder="' + (c.online ? '输入要发送的消息…' : '好友当前离线') + '" value="' + escHtml(st.draft) + '">'
+      + '<button class="im-send ' + app + '" type="button" data-action="im-send" data-platform="' + platform + '">发送</button></div>'
+      + '</div>';
+    const box = body.querySelector('[data-im-msgs]');
+    if (box) box.scrollTop = box.scrollHeight;
+  } else {
+    let listHtml = '';
+    if (!contacts.length) {
+      listHtml = '<div class="im-hint im-empty">还没有连接好友。<br>先到浮空岛 / 我的世界的「联机」里创建或加入房间，连上之后就能在这里给好友发' + appName + '消息了。</div>';
+    } else {
+      for (const c of contacts) {
+        const msgs = (chatStore[app] && chatStore[app][c.id]) || [];
+        const last = msgs[msgs.length - 1];
+        const preview = last ? ((last.from === 'me' ? '我：' : '') + last.text) : '点击开始聊天';
+        listHtml += '<button class="im-contact' + (c.online ? ' online' : '') + '" type="button" data-action="im-open" data-peer="' + escHtml(c.id) + '" data-platform="' + platform + '">'
+          + '<span class="im-avatar">' + escHtml((c.name || '好').slice(0, 1)) + '</span>'
+          + '<span class="im-contact-name">' + escHtml(c.name) + '<br><small style="font-weight:400;opacity:.6">' + escHtml(preview.slice(0, 30)) + '</small></span>'
+          + '<span class="im-contact-status">' + (c.online ? '在线' : '离线') + '</span></button>';
+      }
+    }
+    body.innerHTML = '<div class="im-app ' + app + '">'
+      + '<div class="im-hint">' + (net.status === 'on'
+        ? ('已联机 · 房间 ' + escHtml(net.room) + (contacts.some((c) => c.online) ? '' : ' · 等待好友加入'))
+        : '未联机 · 连上好友后才能发送消息') + '</div>'
+      + '<div class="im-list">' + listHtml + '</div></div>';
+  }
+}
+function imOpenPeer(platform, peerId) {
+  const st = deviceState(platform);
+  const app = st.app;
+  if (!MESSAGING_APPS.includes(app) || !peerId) return;
+  st.peer = peerId;
+  st.draft = '';
+  imUnread[app] = 0;
+  updateAppBadges();
+  renderAppBody(platform);
+  sfx('click');
+}
+function imSendFrom(platform) {
+  const st = deviceState(platform);
+  const app = st.app;
+  if (!MESSAGING_APPS.includes(app) || !st.peer) return;
+  const text = String(st.draft || '').trim().slice(0, 120);
+  if (!text) return;
+  if (!(net.status === 'on' && net.room)) { toast('还没有联机，先到「联机」连接好友'); return; }
+  const pr = net.peers.get(st.peer);
+  if (!pr) { toast('好友当前离线'); return; }
+  const list = chatStore[app][st.peer] || (chatStore[app][st.peer] = []);
+  list.push({ from: 'me', text, ts: Date.now(), name: net.myName || '我' });
+  imNames[st.peer] = pr.name || imNames[st.peer] || '好友';
+  netSend({ t: 'im', app, to: st.peer, from: net.myName || '岛民', text });
+  st.draft = '';
+  sfx('click');
+  renderAppBody(platform);
+}
+function imHandleIncoming(msg) {
+  const app = msg && msg.app;
+  if (!MESSAGING_APPS.includes(app) || !msg.id || typeof msg.text !== 'string') return;
+  if (msg.to && msg.to !== 'all' && msg.to !== net.clientId) return;
+  const text = msg.text.slice(0, 120);
+  const peerId = msg.id;
+  const peer = net.peers.get(peerId);
+  const name = msg.from || (peer && peer.name) || imNames[peerId] || '好友';
+  imNames[peerId] = name;
+  const list = chatStore[app][peerId] || (chatStore[app][peerId] = []);
+  list.push({ from: 'peer', text, ts: Date.now(), name });
+  const viewingPc = pcPageOpen && pcAppState.app === app && pcAppState.peer === peerId;
+  const viewingPhone = phoneOpen && phoneAppState.app === app && phoneAppState.peer === peerId;
+  if (!viewingPc && !viewingPhone) imUnread[app] = (imUnread[app] || 0) + 1;
+  updateAppBadges();
+  sfx('join');
+  toast('📱 ' + APP_NAMES[app] + ' · ' + name + '：' + text.slice(0, 28));
+  if (pcPageOpen && pcAppState.app === app) {
+    if (pcAppState.peer === peerId || !pcAppState.peer) renderAppBody('pc');
+  }
+  if (phoneOpen && phoneAppState.app === app) {
+    if (phoneAppState.peer === peerId || !phoneAppState.peer) renderAppBody('phone');
+  }
+}
+
+function bindDeviceUI() {
+  const pcIcons = document.getElementById('pcIcons');
+  if (pcIcons) pcIcons.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-app]');
+    if (b) openPcApp(b.dataset.app);
+  });
+  const phoneIcons = document.getElementById('phoneIcons');
+  if (phoneIcons) phoneIcons.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-app]');
+    if (b) openPhoneApp(b.dataset.app);
+  });
+  const pcPageClose = document.getElementById('pcPageClose');
+  if (pcPageClose) pcPageClose.addEventListener('click', closeComputerPage);
+  const pcAppBack = document.getElementById('pcAppBack');
+  if (pcAppBack) pcAppBack.addEventListener('click', renderPcHome);
+  const phoneBtn = document.getElementById('phoneBtn');
+  if (phoneBtn) phoneBtn.addEventListener('click', () => { if (phoneOpen) closePhonePage(); else openPhonePage(); });
+  const phoneClose = document.getElementById('phoneClose');
+  if (phoneClose) phoneClose.addEventListener('click', closePhonePage);
+  const phoneAppBack = document.getElementById('phoneAppBack');
+  if (phoneAppBack) phoneAppBack.addEventListener('click', renderPhoneHome);
+  const phonePageEl = document.getElementById('phonePage');
+  if (phonePageEl) phonePageEl.addEventListener('click', (e) => { if (e.target === phonePageEl) closePhonePage(); });
+  const pcExitBtn = document.getElementById('pcExitBtn');
+  if (pcExitBtn) pcExitBtn.addEventListener('click', () => { exitComputerMc(); });
+
+  for (const platform of ['pc', 'phone']) {
+    const body = document.getElementById(platform === 'pc' ? 'pcAppBody' : 'phoneAppBody');
+    if (!body) continue;
+    body.addEventListener('click', (e) => {
+      const cb = e.target.closest('[data-calc]');
+      if (cb) { calcPress(platform, cb.dataset.calc); return; }
+      const b = e.target.closest('[data-action]');
+      if (!b) return;
+      const act = b.dataset.action;
+      if (act === 'enter-mc') {
+        if (platform === 'pc') enterComputerMc();
+        else enterPhoneMc();
+      } else if (act === 'toggle-rgb') {
+        uiState.rgb = !uiState.rgb;
+        sfx('click');
+        renderAppBody(platform);
+      } else if (act === 'im-open') {
+        imOpenPeer(platform, b.dataset.peer);
+      } else if (act === 'im-back') {
+        const st = deviceState(platform);
+        st.peer = null;
+        st.draft = '';
+        renderAppBody(platform);
+      } else if (act === 'im-send') {
+        imSendFrom(platform);
+      }
+    });
+    body.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!el || !el.matches) return;
+      if (el.matches('[data-im-input]')) deviceState(platform).draft = el.value;
+      else if (el.matches('[data-notes]')) uiState.notes = el.value;
+    });
+    body.addEventListener('keydown', (e) => {
+      const el = e.target;
+      if (e.key === 'Enter' && el && el.matches && el.matches('[data-im-input]')) {
+        e.preventDefault();
+        imSendFrom(platform);
+      }
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape') return;
+    if (pcPageOpen) {
+      if (pcAppState.app) renderPcHome();
+      else closeComputerPage();
+      return;
+    }
+    if (phoneOpen) {
+      if (phoneAppState.app) renderPhoneHome();
+      else closePhonePage();
+    }
+  });
+  renderDeviceIcons('pc');
+  renderDeviceIcons('phone');
+  updateDeviceClocks();
+}
+bindDeviceUI();
 
 function genPlayerId() {
   return 'p' + Math.random().toString(36).slice(2, 10);
@@ -6844,7 +7508,7 @@ async function renderSlots() {
 }
 
 function openMenu() {
-  if (pcMc) return;
+  if (pcMc || phoneOpen) return;
   if (sitting) standUpFromStool(true);
   menuWorld = state.world;
   renderDevUI();
@@ -6867,7 +7531,7 @@ async function loadProfile() {
     profile = { name: '', id: genPlayerId(), bound: false };
     await myStore.set('profile', profile);
   }
-  net.clientId = profile.id;
+  net.clientId = profile.id + '-' + net.sid;
   if (profile.name) net.myName = profile.name;
 }
 
@@ -6935,7 +7599,23 @@ window.__isle = {
   openComputerPage,
   closeComputerPage,
   enterComputerMc,
+  enterPhoneMc,
   exitComputerMc,
+  openPhonePage,
+  closePhonePage,
+  openPcApp,
+  openPhoneApp,
+  renderPcHome,
+  renderPhoneHome,
+  get phoneOpen() { return phoneOpen; },
+  get phoneApp() { return phoneAppState.app; },
+  get pcApp() { return pcAppState.app; },
+  get chatStore() { return JSON.parse(JSON.stringify(chatStore)); },
+  get imUnread() { return { ...imUnread }; },
+  get imNames() { return { ...imNames }; },
+  simulateIm: (msg) => imHandleIncoming(msg),
+  setPcDraft: (platform, v) => { deviceState(platform).draft = String(v); },
+  sendIm: (platform, peerId, text) => { const st = deviceState(platform); st.peer = peerId; st.draft = text; imSendFrom(platform); },
   get sitting() { return sitting; },
   get pcMc() { return pcMc; },
   get pcPageOpen() { return pcPageOpen; },
