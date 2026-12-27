@@ -22,6 +22,12 @@ const flowerBadge = document.getElementById('flowerBadge');
 const fsBtn = document.getElementById('fsBtn');
 const landBtn = document.getElementById('landBtn');
 const exitBtn = document.getElementById('exitBtn');
+const hpWrap = document.getElementById('hpWrap');
+const hpFill = document.getElementById('hpFill');
+const pvpChip = document.getElementById('pvpChip');
+const resBadge = document.getElementById('resBadge');
+const hurtFlashEl = document.getElementById('hurtFlash');
+const toolChips = [...document.querySelectorAll('.tool-chip')];
 
 // ---------- 禁止网页本身被放大（缩放只作用于岛上的镜头） ----------
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
@@ -289,8 +295,8 @@ const lilyB = makeBuilder();     // 睡莲
 
 const SIDES = 10;
 
-const ISLE_R = 4.5;
-const ISLE_RIN = 2.32;
+const ISLE_R = 6.2;
+const ISLE_RIN = 3.1;
 const POND = { x: -2.2, z: 1.2, rx: 0.92, rz: 0.8 };
 
 function groundY(r) {
@@ -458,7 +464,7 @@ function addWater() {
   const streamB = hex('#86d3f7');
   let prev = null;
   for (let k = 0; k <= 3; k++) {
-    const rr = 3.35 + (4.42 - 3.35) * (k / 3);
+    const rr = 3.35 + (5.95 - 3.35) * (k / 3);
     const cx = d[0] * rr;
     const cz = d[2] * rr;
     const y = terrainY(cx, cz) + 0.036;
@@ -474,7 +480,7 @@ function addWater() {
   const wcol = hex('#d9f2ff');
   for (let k = 0; k <= steps; k++) {
     const t = k / steps;
-    const rr = 4.48 + 0.95 * Math.pow(t, 0.85);
+    const rr = 5.98 + 0.95 * Math.pow(t, 0.85);
     const y = 0.04 - 4.9 * Math.pow(t, 1.15);
     const hw = 0.28 + 0.34 * t + (rnd() - 0.5) * 0.04;
     const cx = d[0] * rr;
@@ -732,6 +738,12 @@ function addScatter() {
     [-3.6, 0.8, 0.3, false],
     [1.9, 3.0, 0.26, true],
     [-2.5, 2.9, 0.28, false],
+    [4.4, 1.9, 0.3, true],
+    [-4.8, 2.6, 0.3, false],
+    [-3.9, -5.0, 0.28, true],
+    [5.2, -3.4, 0.28, false],
+    [2.1, -4.8, 0.26, true],
+    [-0.8, -4.9, 0.26, false],
   ];
   for (const [x, z, r, alt] of bushes) {
     const y = terrainY(x, z) + r * 0.45;
@@ -740,6 +752,7 @@ function addScatter() {
   const rocks = [
     [-1.04, 2.7, 0.22], [3.22, 0.17, 0.27], [-2.93, -1.97, 0.2], [0.9, 3.19, 0.18],
     [3.6, -0.9, 0.24], [-0.2, -3.3, 0.22], [2.9, 2.2, 0.2], [-3.3, -0.2, 0.24],
+    [4.2, 3.6, 0.26], [-5.4, 1.7, 0.26], [2.9, -5.0, 0.24], [-3.4, 4.3, 0.26], [-5.6, -0.4, 0.28],
   ];
   for (const [x, z, r] of rocks) {
     const y = terrainY(x, z) + r * 0.35;
@@ -795,6 +808,14 @@ const FLOWERS = [
   { x: -1.0, z: 3.6, color: '#f7d05a' },
   { x: 3.3, z: 2.3, color: '#f4f0e4' },
   { x: -3.15, z: 2.6, color: '#e88aa0' },
+  { x: 4.6, z: 3.9, color: '#f7d05a' },
+  { x: 5.2, z: 2.2, color: '#f4f0e4' },
+  { x: -5.3, z: 3.2, color: '#e88aa0' },
+  { x: -4.6, z: -1.1, color: '#f7d05a' },
+  { x: 2.4, z: -5.2, color: '#f4f0e4' },
+  { x: 4.9, z: -4.6, color: '#e88aa0' },
+  { x: -5.8, z: 0.6, color: '#f7d05a' },
+  { x: 3.4, z: -5.3, color: '#f4f0e4' },
 ];
 
 // 篝火堆（可点燃）
@@ -924,6 +945,11 @@ function addTrees() {
     [1.5, -2.3, 0.95, 59],
     [0.9, 3.3, 0.75, 61],
     [-1.6, 3.2, 0.85, 67],
+    [4.8, 2.6, 1.1, 73],
+    [-5.2, 0.9, 1.05, 79],
+    [-2.6, -4.6, 0.9, 83],
+    [5.0, -1.2, 0.95, 89],
+    [-5.7, -1.9, 1.0, 97],
   ];
   for (const [x, z, s, seed] of list) {
     addPine(wb, x, terrainY(x, z) - 0.02, z, s, seed);
@@ -1301,9 +1327,9 @@ const cloudSea = [
 const sat = { radius: 8.9, baseY: -2.3, angle: 2.2, speed: -0.07 };
 
 const mist = [
-  { x: -4.7, y: -4.6, z: 2.56, s: 0.6, phase: 0.0 },
-  { x: -4.3, y: -4.25, z: 2.35, s: 0.44, phase: 1.7 },
-  { x: -5.0, y: -4.9, z: 2.75, s: 0.44, phase: 3.1 },
+  { x: -5.6, y: -4.9, z: 3.05, s: 0.6, phase: 0.0 },
+  { x: -5.2, y: -4.5, z: 2.85, s: 0.44, phase: 1.7 },
+  { x: -5.95, y: -5.2, z: 3.2, s: 0.44, phase: 3.1 },
 ];
 
 const smoke = [
@@ -1806,6 +1832,11 @@ const COLLIDERS = [
   { x: 1.5, z: -2.3, r: 0.12 },
   { x: 0.9, z: 3.3, r: 0.11 },
   { x: -1.6, z: 3.2, r: 0.11 },
+  { x: 4.8, z: 2.6, r: 0.13 },
+  { x: -5.2, z: 0.9, r: 0.12 },
+  { x: -2.6, z: -4.6, r: 0.11 },
+  { x: 5.0, z: -1.2, r: 0.12 },
+  { x: -5.7, z: -1.9, r: 0.12 },
   // 石头
   { x: -1.04, z: 2.7, r: 0.24 },
   { x: 3.22, z: 0.17, r: 0.29 },
@@ -1815,6 +1846,11 @@ const COLLIDERS = [
   { x: -0.2, z: -3.3, r: 0.24 },
   { x: 2.9, z: 2.2, r: 0.22 },
   { x: -3.3, z: -0.2, r: 0.26 },
+  { x: 4.2, z: 3.6, r: 0.28 },
+  { x: -5.4, z: 1.7, r: 0.28 },
+  { x: 2.9, z: -5.0, r: 0.26 },
+  { x: -3.4, z: 4.3, r: 0.28 },
+  { x: -5.6, z: -0.4, r: 0.3 },
   // 篝火与木桶
   { x: FIRE.x, z: FIRE.z, r: 0.42 },
   { x: houseToWorld(0.8, 0.3).x, z: houseToWorld(0.8, 0.3).z, r: 0.26 },
@@ -1837,7 +1873,7 @@ function waterDepthAt(x, z) {
   if (px * px + pz * pz < 1) return Math.max(0, WL - g);
   const along = x * STREAM_DIR[0] + z * STREAM_DIR[2];
   const lateral = x * STREAM_SIDE[0] + z * STREAM_SIDE[2];
-  if (along > 3.2 && along < 4.5 && Math.abs(lateral) < 0.42) {
+  if (along > 3.2 && along < 6.0 && Math.abs(lateral) < 0.42) {
     return Math.max(0, terrainY(x, z) + 0.04 - g);
   }
   return 0;
@@ -1853,6 +1889,12 @@ const FURNITURE = [
 function blocked(x, z) {
   const r = Math.hypot(x, z);
   if (r > ISLE_R - 0.35) return true;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (!b.alive) continue;
+    const h = BLOCK * 0.5 + PLAYER_R;
+    if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) return true;
+  }
   for (let i = 0; i < COLLIDERS.length; i++) {
     const c = COLLIDERS[i];
     if (Math.hypot(x - c.x, z - c.z) < c.r + PLAYER_R) return true;
@@ -1883,8 +1925,8 @@ player.ground = groundAt(player.x, player.z);
 /* ---------- state + camera + input ---------- */
 
 const state = { mode: 'orbit' };
-const CAM_LOOK = [0, -1.25, 0];
-let DEFAULT_CAM = { az: 0.04, el: 0.34, dist: 10.6 };
+const CAM_LOOK = [0, -1.35, 0];
+let DEFAULT_CAM = { az: 0.04, el: 0.34, dist: 15 };
 const cam = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.dist };
 const camTarget = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.dist };
 
@@ -2067,7 +2109,7 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (pointers.size >= 2) {
     const d = pinchDistance();
     if (pinchPrev > 0 && d > 0) {
-      camTarget.dist = Math.max(6.5, Math.min(18, camTarget.dist * (pinchPrev / d)));
+      camTarget.dist = Math.max(8, Math.min(26, camTarget.dist * (pinchPrev / d)));
     }
     pinchPrev = d;
   }
@@ -2094,7 +2136,7 @@ canvas.addEventListener('wheel', (e) => {
   if (state.mode !== 'orbit') return;
   e.preventDefault();
   const dy = landscapeOn ? e.deltaX : e.deltaY;
-  camTarget.dist = Math.max(6.5, Math.min(18, camTarget.dist * Math.exp(dy * 0.0012)));
+  camTarget.dist = Math.max(8, Math.min(26, camTarget.dist * Math.exp(dy * 0.0012)));
   hideHint();
 }, { passive: false });
 
@@ -2198,6 +2240,9 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Space') doJump();
   if (e.code === 'KeyV') setMode(state.mode === 'first' ? 'orbit' : 'first');
+  if (e.code === 'Digit1') setTool('hand');
+  if (e.code === 'Digit2') setTool('pick');
+  if (e.code === 'Digit3') setTool('axe');
   if (e.code === 'KeyE' && state.mode === 'first') trigger();
   if (e.code === 'KeyF') setImmersive(!immersive);
   if (e.code === 'KeyL') setLandscape(!landscapeOn);
@@ -2318,6 +2363,15 @@ function updatePrompt() {
     setPrompt(null);
     return;
   }
+  // 挖矿/攻击优先于普通交互
+  if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
+    setPrompt({ label: () => '挖掘 ' + BLOCK_MATS[targetedBlock.mat].label + ' · ' + TOOL_NAMES[curTool] });
+    return;
+  }
+  if (pvpActive) {
+    setPrompt({ label: () => (curTool === 'axe' ? '挥斧攻击' : curTool === 'pick' ? '挥镐攻击' : '挥拳攻击') });
+    return;
+  }
   let best = null;
   let bestScore = -Infinity;
   const fwdX = Math.sin(player.yaw);
@@ -2347,13 +2401,35 @@ function updatePrompt() {
   }
 }
 function trigger() {
+  if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
+    mineSwing();
+    return;
+  }
+  if (pvpActive) {
+    attackSwing();
+    return;
+  }
   if (promptTarget) promptTarget.act();
+}
+let miningHoldTimer = 0;
+function startSwing() {
+  trigger();
+  clearInterval(miningHoldTimer);
+  miningHoldTimer = setInterval(() => {
+    if (!interactBtn.hidden) trigger();
+  }, 320);
+}
+function stopSwing() {
+  clearInterval(miningHoldTimer);
 }
 interactBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  trigger();
+  startSwing();
   hideHint();
 });
+interactBtn.addEventListener('pointerup', stopSwing);
+interactBtn.addEventListener('pointercancel', stopSwing);
+interactBtn.addEventListener('lostpointercapture', stopSwing);
 
 let toastTimer = 0;
 function toast(text) {
@@ -2368,11 +2444,13 @@ function toast(text) {
 }
 
 /* ---------- 联机（公共 MQTT 中转，无需自建服务器） ---------- */
-const NET_TRANSPORTS = [
-  (h) => mqttConnect('wss://broker.emqx.io:8084/mqtt', h),
-  (h) => mqttConnect('wss://test.mosquitto.org:8081', h),
-  (h) => mqttConnect('wss://mqtt.eclipseprojects.io/mqtt', h),
-  (h) => ntfyConnect(netTopic(), h),
+// 多通道同时连接：哪条通走哪条，消息全部广播到所有活通道，
+// 这样手机版走 MQTT、网页版走 ntfy 也能在同一个房间里相遇。
+const NET_BROKER_URLS = [
+  { kind: 'mqtt', url: 'wss://broker.emqx.io:8084/mqtt' },
+  { kind: 'mqtt', url: 'wss://test.mosquitto.org:8081' },
+  { kind: 'mqtt', url: 'wss://mqtt.eclipseprojects.io/mqtt' },
+  { kind: 'ntfy', url: null },
 ];
 const NET_PREFIX = 'dshisle-v1-';
 const PEER_COLORS = ['#5b7bd5', '#3fae7a', '#e0a23f', '#b0589e', '#4db6c9'];
@@ -2382,11 +2460,12 @@ const net = {
   status: 'off',
   room: null,
   clientId: Math.random().toString(36).slice(2, 10),
-  tryIdx: 0,
-  mqtt: null,
-  ntfyMode: false,
+  conns: [],
+  seq: 0,
+  lastSeq: new Map(),
   lastPos: 0,
-  lastHello: 0,
+  lastNtfyPos: 0,
+  lastNtfyHello: 0,
   myName: PEER_NAMES[Math.floor(Math.random() * PEER_NAMES.length)] + (Math.floor(Math.random() * 90) + 10),
   myColor: Math.floor(Math.random() * PEER_COLORS.length),
   peers: new Map(),
@@ -2416,10 +2495,19 @@ function netInviteLink() {
   }
   return 'fishapp://float-isle?room=' + net.room;
 }
-function netSend(obj) {
-  if (net.mqtt && net.mqtt.alive && net.room) {
-    net.mqtt.publish(netTopic(), JSON.stringify(Object.assign({ id: net.clientId }, obj)));
+function netSend(obj, opts) {
+  if (!net.room) return;
+  const onlyMqtt = !!(opts && opts.onlyMqtt);
+  const msg = Object.assign({ id: net.clientId, seq: ++net.seq }, obj);
+  const payload = JSON.stringify(msg);
+  for (const c of net.conns) {
+    if (!c.alive) continue;
+    if (onlyMqtt && c.kind === 'ntfy') continue;
+    try { c.m.publish(netTopic(), payload); } catch (err) { /* ignore */ }
   }
+}
+function netSendHello() {
+  netSend({ t: 'hello', name: net.myName, color: net.myColor });
 }
 function makeGhostMeshes(colorIdx) {
   const idx = ((colorIdx % PEER_COLORS.length) + PEER_COLORS.length) % PEER_COLORS.length;
@@ -2473,7 +2561,11 @@ function netHandleMessage(topic, payload) {
   if (topic !== netTopic()) return;
   let msg = null;
   try { msg = JSON.parse(payload); } catch (err) { return; }
-  if (!msg || msg.id === net.clientId) return;
+  if (!msg || !msg.id || msg.id === net.clientId) return;
+  // 多条通道会收到同一消息的副本，按 seq 去重
+  const last = net.lastSeq.get(msg.id) || 0;
+  if (msg.seq && msg.seq <= last) return;
+  net.lastSeq.set(msg.id, msg.seq || last + 1);
   if (msg.t === 'hello') {
     netAddPeer(msg.id, msg.name, msg.color);
   } else if (msg.t === 'pos') {
@@ -2484,80 +2576,89 @@ function netHandleMessage(topic, payload) {
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
+  } else if (msg.t === 'block') {
+    const b = blocks[msg.bi];
+    if (!b) return;
+    if (msg.hp <= 0) {
+      if (b.alive) spawnShards(b, 10);
+      b.alive = false;
+      b.respawnAt = performance.now() + 30000;
+    } else {
+      b.hp = msg.hp;
+      b.dmg = msg.dmg || 0;
+      b.alive = true;
+    }
+  } else if (msg.t === 'hit') {
+    if (msg.target === net.clientId) pvpTakeHit(msg.dmg, msg.from);
+  } else if (msg.t === 'die') {
+    toast((msg.name || '某人') + ' 被击倒了');
   }
 }
 function netDisconnect(quiet) {
-  const m = net.mqtt;
-  net.mqtt = null;
-  if (m) {
-    try { netSend({ t: 'bye' }); } catch (err) { /* ignore */ }
-    m.close();
+  const conns = net.conns;
+  net.conns = [];
+  for (const c of conns) {
+    try { c.m.close(); } catch (err) { /* ignore */ }
   }
   net.room = null;
   net.peers.clear();
+  net.lastSeq.clear();
   netSetStatus('off');
   netRenderUI();
   if (!quiet) toast('已离开房间');
 }
-function netTryBroker() {
-  if (!net.room) return;
-  if (net.tryIdx >= NET_TRANSPORTS.length) {
-    toast('联机服务器连不上，请换网络再试');
-    net.room = null;
-    netSetStatus('off');
-    netStatusEl.textContent = '连接失败 · 当前网络可能屏蔽了联机通道，换网络再试';
-    netRenderUI();
-    return;
+function netStartConnections() {
+  for (const c of net.conns) {
+    try { c.m.close(); } catch (err) { /* ignore */ }
   }
-  net.ntfyMode = net.tryIdx >= NET_TRANSPORTS.length - 1;
-  const m = NET_TRANSPORTS[net.tryIdx]({
-    onOpen: () => {
-      if (net.mqtt !== m) return;
-      if (m.subscribe) m.subscribe(netTopic());
-      netSetStatus('on');
-      netSend({ t: 'hello', name: net.myName, color: net.myColor });
-      netRenderUI();
-      toast('已进入房间 ' + net.room);
-    },
-    onMessage: (topic, payload) => {
-      if (net.mqtt === m) netHandleMessage(topic, payload);
-    },
-    onError: () => { /* 交给 close/超时处理 */ },
-    onClose: () => {
-      if (net.mqtt !== m) return;
-      if (net.status === 'connecting') {
-        net.tryIdx++;
-        netTryBroker();
-      } else if (net.room) {
-        toast('联机连接已断开');
-        net.room = null;
-        net.peers.clear();
-        netSetStatus('off');
-        netRenderUI();
-      }
-    },
-  });
-  net.mqtt = m;
+  net.conns = [];
+  let announced = false;
   setTimeout(() => {
-    if (net.mqtt === m && net.room && net.status === 'connecting') {
-      net.tryIdx++;
-      m.close();
-      netTryBroker();
+    if (net.room && !net.conns.some((c) => c.alive)) {
+      toast('联机服务器连不上，请换网络再试');
+      net.room = null;
+      netSetStatus('off');
+      netRenderUI();
+      netStatusEl.textContent = '连接失败 · 当前网络可能屏蔽了联机通道，换网络再试';
     }
-  }, net.ntfyMode ? 8000 : 3500);
+  }, 12000);
+  for (const def of NET_BROKER_URLS) {
+    const conn = { kind: def.kind, m: null, alive: false };
+    const onOpen = () => {
+      if (net.room === null) return;
+      if (conn.m && conn.m.subscribe) conn.m.subscribe(netTopic());
+      conn.alive = true;
+      if (!announced) {
+        announced = true;
+        netSetStatus('on');
+        netRenderUI();
+        toast('已进入房间 ' + net.room);
+      }
+      netSendHello();
+    };
+    const onMessage = (topic, payload) => netHandleMessage(topic, payload);
+    const onClose = () => {
+      conn.alive = false;
+    };
+    const m = def.kind === 'ntfy'
+      ? ntfyConnect(netTopic(), { onOpen, onMessage })
+      : mqttConnect(def.url, { onOpen, onMessage, onClose, onError: () => {} });
+    conn.m = m;
+    net.conns.push(conn);
+  }
 }
 function netJoin(room) {
   if (!room) return;
   room = room.toUpperCase();
-  if (net.status === 'on') {
-    if (net.room === room) return;
-    netDisconnect(true);
+  if (net.room === room) {
+    openNetPanel();
+    return;
   }
+  netDisconnect(true);
   net.room = room;
-  net.tryIdx = 0;
   netSetStatus('connecting');
   netRenderUI();
-  netTryBroker();
+  netStartConnections();
 }
 function randomRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2612,28 +2713,33 @@ document.getElementById('netLeaveBtn').addEventListener('click', netLeave);
 setInterval(() => {
   if (net.status !== 'on' || !net.room) return;
   const now = performance.now();
-  // ntfy 匿名发布有频率限制，放慢节奏；MQTT 保持流畅
-  if (now - net.lastPos < (net.ntfyMode ? 1000 : 150)) return;
+  if (now - net.lastPos < 150) return;
   net.lastPos = now;
-  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming });
-}, 200);
+  // MQTT 通道高频同步；ntfy 有限流，每 1 秒补一发
+  const full = now - net.lastNtfyPos > 1000;
+  if (full) net.lastNtfyPos = now;
+  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming }, { onlyMqtt: !full });
+}, 150);
 setInterval(() => {
   if (net.status === 'on' && net.room) {
     const now = performance.now();
-    if (!net.ntfyMode || now - net.lastHello > 6000) {
-      net.lastHello = now;
-      netSend({ t: 'hello', name: net.myName, color: net.myColor });
+    if (now - net.lastNtfyHello > 6000) {
+      net.lastNtfyHello = now;
+      netSendHello();
+    } else {
+      netSend({ t: 'hello', name: net.myName, color: net.myColor }, { onlyMqtt: true });
     }
-  }
-  if (net.status === 'on') {
-    const now = performance.now();
     for (const pr of [...net.peers.values()]) {
       if (now - pr.last > 6000) netRemovePeer(pr.id);
     }
   }
 }, 3000);
 setInterval(() => {
-  if (net.mqtt && net.mqtt.alive && net.mqtt.ping) net.mqtt.ping();
+  for (const c of net.conns) {
+    if (c.alive && c.m.ping) {
+      try { c.m.ping(); } catch (err) { /* ignore */ }
+    }
+  }
 }, 20000);
 window.addEventListener('beforeunload', () => {
   if (net.status === 'on') {
@@ -2663,6 +2769,268 @@ window.addEventListener('beforeunload', () => {
     }, 800);
   }
 }
+
+/* ---------- 矿洞、工具与 PVP ---------- */
+
+const BLOCK = 0.42;
+const BLOCK_MATS = {
+  stone: { color: '#8f887e', hp: 3, tool: 'pick', drop: 'stone', label: '石块' },
+  wood: { color: '#8a5f3d', hp: 3, tool: 'axe', drop: 'wood', label: '木料' },
+  ore: { color: '#c9a24b', hp: 5, tool: 'pick', drop: 'ore', label: '矿石' },
+  moss: { color: '#5f9c50', hp: 2, tool: null, drop: 'stone', label: '苔石' },
+  pillar: { color: '#a89f92', hp: -1, tool: null, drop: null, label: '' },
+};
+const QUARRY = { x: -4.2, z: -3.2 };
+const ARENA = { x: 3.5, z: -2.8, r: 1.7 };
+const blocks = [];
+const inv = { stone: 0, wood: 0, ore: 0 };
+const shards = [];
+const TOOL_NAMES = { hand: '空手', pick: '镐子', axe: '斧头' };
+const TOOL_DMG = {
+  hand: { stone: 0.34, ore: 0.2, wood: 0.34, moss: 0.5 },
+  pick: { stone: 1, ore: 1, wood: 0.4, moss: 1 },
+  axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8 },
+};
+let curTool = 'hand';
+let targetedBlock = null;
+let pvpActive = false;
+const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
+
+// 通用小网格构建器（法线背离 ref 点）
+function miniBuilder(seed) {
+  const rnd = rng(seed);
+  const verts = [];
+  function face(a, b, c, col, ref) {
+    let n = v3.cross(v3.sub(b, a), v3.sub(c, a));
+    const l = Math.hypot(n[0], n[1], n[2]);
+    if (l < 1e-9) return;
+    n = [n[0] / l, n[1] / l, n[2] / l];
+    const cx = (a[0] + b[0] + c[0]) / 3 - ref[0];
+    const cy = (a[1] + b[1] + c[1]) / 3 - ref[1];
+    const cz = (a[2] + b[2] + c[2]) / 3 - ref[2];
+    if (n[0] * cx + n[1] * cy + n[2] * cz < 0) n = [-n[0], -n[1], -n[2]];
+    for (const pt of [a, b, c]) verts.push(pt[0], pt[1], pt[2], n[0], n[1], n[2], col[0], col[1], col[2]);
+  }
+  function quad(a, b, c, d, col, ref) { face(a, b, c, col, ref); face(a, c, d, col, ref); }
+  function box(min, max, col) {
+    const ref = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    const [x0, y0, z0] = min;
+    const [x1, y1, z1] = max;
+    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], vary(col, rnd, 0.05), ref);
+    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], vary(col, rnd, 0.05), ref);
+    quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], vary(col, rnd, 0.05), ref);
+    quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], vary(col, rnd, 0.05), ref);
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], vary(col, rnd, 0.05), ref);
+    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], vary(col, rnd, 0.05), ref);
+  }
+  return { verts, face, quad, box, done: () => ({ data: new Float32Array(verts), count: verts.length / 9 }) };
+}
+
+// 单位立方体（原点在中心，边长 1），每种材质烤一个颜色
+function makeCubeColored(colorHex) {
+  const b = miniBuilder(3100 + Math.floor(Math.random() * 500));
+  const c = hex(colorHex);
+  b.box([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c);
+  return b.done();
+}
+const matMeshes = {};
+for (const k of Object.keys(BLOCK_MATS)) matMeshes[k] = uploadRaw(makeCubeColored(BLOCK_MATS[k].color));
+
+// 工具模型（+z 朝前）
+function makeToolMesh(kind) {
+  const b = miniBuilder(4200);
+  const H = hex('#7a5638');
+  const M = hex('#9a938a');
+  const S = hex('#6b6560');
+  if (kind === 'pick') {
+    b.box([-0.012, -0.012, -0.1], [0.012, 0.012, 0.18], H);
+    b.box([-0.03, -0.014, 0.12], [0.03, 0.014, 0.24], M);
+    b.box([-0.035, -0.014, 0.2], [-0.018, 0.014, 0.27], S);
+    b.box([0.018, -0.014, 0.2], [0.035, 0.014, 0.27], S);
+  } else {
+    b.box([-0.012, -0.012, -0.14], [0.012, 0.012, 0.2], H);
+    b.box([-0.05, -0.045, 0.16], [0.05, 0.045, 0.175], M);
+    b.box([-0.045, -0.05, 0.165], [0.045, 0.05, 0.175], S);
+  }
+  return b.done();
+}
+const toolMeshes = { pick: uploadRaw(makeToolMesh('pick')), axe: uploadRaw(makeToolMesh('axe')) };
+
+// 方块布局（确定性，联机各端一致）
+function placeBlocks() {
+  const qx = QUARRY.x, qz = QUARRY.z;
+  const baseY = (bx, bz) => terrainY(bx, bz) + BLOCK * 0.5 + 0.02;
+  const add = (ix, iz, ly, mat) => {
+    const bx = qx + ix * BLOCK, bz = qz + iz * BLOCK;
+    blocks.push({ x: bx, y: baseY(bx, bz) + ly * BLOCK, z: bz, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0, idx: blocks.length });
+  };
+  for (let ix = -2; ix <= 2; ix++) for (let iz = -2; iz <= 1; iz++) add(ix, iz, 0, 'stone');
+  for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) add(ix, iz, 1, (ix === 0 && iz === 0) ? 'ore' : 'stone');
+  add(0, 0, 2, 'moss');
+  add(-1, -1, 2, 'moss');
+  add(1, 0, 2, 'ore');
+  add(3, -1, 0, 'wood');
+  add(3, 0, 0, 'wood');
+  add(-3, 1, 0, 'wood');
+  add(-3, 0, 0, 'wood');
+  // 竞技场柱子（不可挖）
+  const pr = ARENA.r - 0.35;
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    const px = ARENA.x + Math.cos(a) * pr;
+    const pz = ARENA.z + Math.sin(a) * pr;
+    for (let ly = 0; ly < 4; ly++) {
+      blocks.push({ x: px, y: terrainY(px, pz) + BLOCK * 0.5 + 0.02 + ly * BLOCK, z: pz, mat: 'pillar', hp: -1, dmg: 0, alive: true, respawnAt: 0, idx: blocks.length });
+    }
+  }
+}
+placeBlocks();
+
+// 准星射线选方块
+function rayTargetBlock() {
+  const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+  const d = [Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp];
+  const p0 = [player.x, player.ground + EYE + player.jumpY, player.z];
+  const half = BLOCK * 0.5 * 0.99;
+  let best = null, bestT = 1.8;
+  for (const b of blocks) {
+    if (!b.alive) continue;
+    let tmin = 0, tmax = 1e9;
+    for (let a = 0; a < 3; a++) {
+      const lo = (a === 1 ? b.y : a === 0 ? b.x : b.z) - half;
+      const hi = (a === 1 ? b.y : a === 0 ? b.x : b.z) + half;
+      if (Math.abs(d[a]) < 1e-9) {
+        if (p0[a] < lo || p0[a] > hi) { tmin = 1e9; break; }
+      } else {
+        let t1 = (lo - p0[a]) / d[a];
+        let t2 = (hi - p0[a]) / d[a];
+        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) break;
+      }
+    }
+    if (tmin <= tmax && tmin > 0.05 && tmin < bestT) { bestT = tmin; best = b; }
+  }
+  return best;
+}
+
+function spawnShards(b, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    shards.push({
+      pos: [b.x + (Math.random() - 0.5) * BLOCK * 0.6, b.y + (Math.random() - 0.5) * BLOCK * 0.6, b.z + (Math.random() - 0.5) * BLOCK * 0.6],
+      vel: [Math.cos(a) * (0.6 + Math.random() * 1.2), 1 + Math.random() * 1.6, Math.sin(a) * (0.6 + Math.random() * 1.2)],
+      life: 0.5 + Math.random() * 0.2,
+      rot: Math.random() * 6,
+      mat: b.mat,
+    });
+  }
+}
+
+function mineSwing() {
+  if (!targetedBlock || !targetedBlock.alive) return;
+  const m = BLOCK_MATS[targetedBlock.mat];
+  if (m.hp < 0) return;
+  const dm = TOOL_DMG[curTool][targetedBlock.mat] || 0.34;
+  targetedBlock.dmg += dm;
+  while (targetedBlock.dmg >= 1 && targetedBlock.hp > 0) {
+    targetedBlock.dmg -= 1;
+    targetedBlock.hp -= 1;
+  }
+  spawnShards(targetedBlock, 2);
+  if (targetedBlock.hp <= 0) {
+    breakBlock(targetedBlock);
+  } else if (net.status === 'on') {
+    netSend({ t: 'block', bi: targetedBlock.idx, hp: targetedBlock.hp, dmg: Math.round(targetedBlock.dmg * 10) / 10 });
+  }
+}
+function breakBlock(b) {
+  b.alive = false;
+  b.respawnAt = performance.now() + 30000;
+  spawnShards(b, 12);
+  const m = BLOCK_MATS[b.mat];
+  if (m.drop) {
+    inv[m.drop]++;
+    if (m.drop === 'ore') toast('挖到矿石！✨');
+    resBadgeUpdate();
+  }
+  if (net.status === 'on') netSend({ t: 'block', bi: b.idx, hp: 0 });
+}
+function attackSwing() {
+  if (pvp.cooldown > 0) return;
+  pvp.cooldown = 0.45;
+  const dmg = curTool === 'axe' ? 18 : curTool === 'pick' ? 12 : 6;
+  const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  let hitAny = false;
+  for (const pr of net.peers.values()) {
+    const dx = pr.x - player.x, dz = pr.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) {
+      hitAny = true;
+      if (net.status === 'on') netSend({ t: 'hit', target: pr.id, dmg, from: net.myName });
+    }
+  }
+  if (hitAny) pvp.shake = 0.18;
+}
+function pvpTakeHit(dmg, from) {
+  pvp.hp -= dmg;
+  pvp.hurtFlash = 0.35;
+  pvp.shake = 0.22;
+  hpBarUpdate();
+  if (pvp.hp <= 0) {
+    pvp.hp = 100;
+    player.x = 0; player.z = 0;
+    player.jumpY = 0; player.velY = 0; player.grounded = true;
+    player.ground = groundAt(0, 0);
+    hpBarUpdate();
+    toast('你被 ' + (from || '对方') + ' 击倒了，已回到出生点');
+    if (net.status === 'on') netSend({ t: 'die', name: net.myName });
+  }
+}
+function hpBarUpdate() {
+  hpWrap.hidden = !(pvpActive || pvp.hp < 100);
+  hpFill.style.width = Math.max(0, Math.min(100, pvp.hp)) + '%';
+  pvpChip.hidden = !pvpActive;
+}
+function resBadgeUpdate() {
+  resBadge.hidden = !(inv.stone || inv.wood || inv.ore);
+  resBadge.textContent = `⛏${inv.stone} · 🪵${inv.wood} · ✨${inv.ore}`;
+}
+toolChips.forEach((el) => el.addEventListener('click', () => setTool(el.dataset.tool)));
+function setTool(tool) {
+  curTool = tool;
+  for (const el of toolChips) el.classList.toggle('on', el.dataset.tool === tool);
+}
+
+// 每 50ms：粒子、方块再生、瞄准、PVP 状态
+setInterval(() => {
+  for (let i = shards.length - 1; i >= 0; i--) {
+    const s = shards[i];
+    s.life -= 0.05;
+    s.vel[1] -= 6 * 0.05;
+    s.pos[0] += s.vel[0] * 0.05;
+    s.pos[1] += s.vel[1] * 0.05;
+    s.pos[2] += s.vel[2] * 0.05;
+    if (s.life <= 0) shards.splice(i, 1);
+  }
+  const now = performance.now();
+  for (const b of blocks) {
+    if (!b.alive && b.respawnAt && now > b.respawnAt) {
+      b.alive = true;
+      b.hp = BLOCK_MATS[b.mat].hp;
+      b.dmg = 0;
+      spawnShards(b, 6);
+    }
+  }
+  targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null;
+  pvpActive = state.mode === 'first' && Math.hypot(player.x - ARENA.x, player.z - ARENA.z) < ARENA.r;
+  pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
+  pvp.shake = Math.max(0, pvp.shake - 0.05);
+  pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
+  hurtFlashEl.style.opacity = String(pvp.hurtFlash * 0.6);
+  hpBarUpdate();
+}, 50);
 
 /* ---------- 探索手账与进度 ---------- */
 
@@ -2779,7 +3147,7 @@ window.addEventListener('orientationchange', () => { resizePending = true; });
 resize();
 {
   const aspect0 = canvas.width / Math.max(1, canvas.height);
-  const dist0 = aspect0 < 0.8 ? 10.6 : 12.2;
+  const dist0 = aspect0 < 0.8 ? 15 : 17.5;
   DEFAULT_CAM = { az: 0.04, el: 0.34, dist: dist0 };
   cam.az = camTarget.az = DEFAULT_CAM.az;
   cam.el = camTarget.el = DEFAULT_CAM.el;
@@ -2909,9 +3277,12 @@ function render(time) {
     const sleepLay = sleepAnim ? 0.32 * Math.sin(Math.min(1, sleepAnim.t / 1.8) * Math.PI) : 0;
     const eyeY = player.ground + EYE - swimSink - sleepLay + player.jumpY + bob;
     eye = [player.x, eyeY, player.z];
-    const cp = Math.cos(player.pitch);
-    const sp = Math.sin(player.pitch);
-    const dir = [Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp];
+    const shk = pvp.shake > 0 ? pvp.shake * 2.4 : 0;
+    const pYaw = player.yaw + (Math.random() - 0.5) * shk;
+    const pPitch = player.pitch + (Math.random() - 0.5) * shk;
+    const cp = Math.cos(pPitch);
+    const sp = Math.sin(pPitch);
+    const dir = [Math.sin(pYaw) * cp, sp, -Math.cos(pYaw) * cp];
     const proj = M4.perspective((80 * Math.PI) / 180, aspect, 0.05, 120);
     const view = M4.lookAt(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], [0, 1, 0]);
     vp = M4.multiply(proj, view);
@@ -3019,6 +3390,15 @@ function render(time) {
     drawMesh(explorerHeadMesh, base, {});
   }
 
+  // 矿洞方块与瞄准高亮
+  for (const b of blocks) {
+    if (!b.alive) continue;
+    drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, BLOCK), {});
+  }
+  if (fp && targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
+    drawMesh(matMeshes[targetedBlock.mat], M4.model(targetedBlock.x, targetedBlock.y, targetedBlock.z, 0, BLOCK * 1.08), { alpha: 0.35, emissive: 0.6 });
+  }
+
   // 联机：画其他玩家（不同颜色的小人，位置平滑插值）
   if (net.status === 'on' && net.peers.size) {
     const k = Math.min(1, 0.016 * 10);
@@ -3041,7 +3421,8 @@ function render(time) {
     }
   }
 
-  // 第一人称：屏幕下方伸出的一双手臂（走路时随步伐轻摆）
+  // 第一人称：屏幕下方伸出的一双手臂（走路时随步伐轻摆），右手拿工具
+  let handTip = null;
   if (fp) {
     const cp = Math.cos(player.pitch);
     const sp = Math.sin(player.pitch);
@@ -3086,6 +3467,23 @@ function render(time) {
         px, py, pz, 1,
       ]);
       drawMesh(armMesh, m, {});
+      if (side === 1) {
+        const tx = px + zx * 0.2;
+        const ty = py + zy * 0.2;
+        const tz = pz + zz * 0.2;
+        handTip = { px: tx, py: ty, pz: tz, R: [xx, xy, xz], U: [yx, yy, yz], F: [zx, zy, zz] };
+      }
+    }
+    // 右手里的工具
+    if (handTip && curTool !== 'hand' && toolMeshes[curTool]) {
+      const h = handTip;
+      const tm = M4.multiply(new Float32Array([
+        h.R[0], h.R[1], h.R[2], 0,
+        h.U[0], h.U[1], h.U[2], 0,
+        h.F[0], h.F[1], h.F[2], 0,
+        h.px, h.py, h.pz, 1,
+      ]), M4.rotX(-0.4));
+      drawMesh(toolMeshes[curTool], tm, {});
     }
   }
 
@@ -3166,6 +3564,11 @@ function render(time) {
     const pz = cottage.chimneyTop[2] + Math.cos(f * 4 + s.offset * 7) * 0.08 - f * 0.12;
     const sc = 0.1 + f * 0.14;
     drawMesh(puffMesh, M4.model(px, py, pz, f * 2 + s.offset, sc), { alpha: 0.34 * (1 - f) });
+  }
+
+  // 挖矿碎块
+  for (const s of shards) {
+    drawMesh(matMeshes[s.mat], M4.model(s.pos[0], s.pos[1], s.pos[2], s.rot, 0.2 * Math.min(1, s.life / 0.5)), { alpha: Math.min(1, s.life / 0.25) });
   }
 
   // 篝火的烟（点燃时）
@@ -3357,7 +3760,21 @@ window.__isle = {
   get netStatus() { return net.status; },
   get netRoom() { return net.room; },
   get netPeers() { return net.peers.size; },
-  get netTryIdx() { return net.tryIdx; },
+  get netConns() { return net.conns.map((c) => ({ kind: c.kind, alive: c.alive })); },
+  netAddPeer,
+  netHandleMessage,
+
+  get blocksCount() { return blocks.length; },
+  get aliveBlocks() { return blocks.filter((b) => b.alive).length; },
+  get targeted() { return targetedBlock ? { mat: targetedBlock.mat, hp: targetedBlock.hp } : null; },
+  get inv() { return { ...inv }; },
+  get pvpState() { return { hp: pvp.hp, active: pvpActive }; },
+  get curTool() { return curTool; },
+  setTool,
+  mineSwing,
+  attackSwing,
+  breakBlock: (i) => breakBlock(blocks[i]),
+  pvpTakeHit,
   netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z })),
   createRoom: () => netJoin(randomRoomCode()),
   joinRoom: (code) => netJoin(code),

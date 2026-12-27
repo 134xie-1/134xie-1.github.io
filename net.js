@@ -126,17 +126,35 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
     }
   };
   es.onmessage = (e) => {
-    onMessage && onMessage(topic, e.data);
+    // ntfy 的 SSE 事件是包装 JSON：真正的消息在 message 字段里
+    let data = e.data;
+    try {
+      const w = JSON.parse(e.data);
+      if (w && typeof w.message === 'string') data = w.message;
+    } catch (err) { /* 原样传递 */ }
+    if (typeof window !== 'undefined') window.__ntfyCount = (window.__ntfyCount || 0) + 1;
+    onMessage && onMessage(topic, data);
   };
   es.onerror = () => {
+    if (typeof window !== 'undefined') window.__ntfyErr = (window.__ntfyErr || 0) + 1;
     // SSE 自带重连；真正断开会由上层超时/心跳兜底
   };
   return {
     get alive() {
       return opened;
     },
+    get readyState() {
+      return es ? es.readyState : 3;
+    },
     publish(t, payload) {
-      fetch('https://ntfy.sh/' + topic, { method: 'POST', body: payload }).catch(() => {});
+      // Mini App 的 fishapp:// 来源会被 ntfy 拒发；优先走 Fish Pocket SDK
+      // 的网络通道（无来源限制），网页版退回普通 fetch。
+      const f = (typeof window !== 'undefined' && window.fishpocket && window.fishpocket.net && window.fishpocket.net.fetch)
+        ? window.fishpocket.net.fetch
+        : fetch;
+      try {
+        f('https://ntfy.sh/' + topic, { method: 'POST', body: payload }).catch(() => {});
+      } catch (err) { /* ignore */ }
     },
     ping() { /* SSE keepalive 自带 */ },
     close() {

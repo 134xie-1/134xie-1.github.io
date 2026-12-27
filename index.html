@@ -28,6 +28,11 @@
 
     <div id="hint" class="hint">单指拖动旋转 · 双指缩放 · 点「上岛」去走走</div>
 
+    <div id="hurtFlash" class="hurt-flash"></div>
+    <div id="hpWrap" class="hp-wrap" hidden><div id="hpFill" class="hp-fill"></div></div>
+    <div id="pvpChip" class="pvp-chip" hidden>⚔ PVP 区</div>
+    <div id="resBadge" class="res-badge" hidden>⛏0 · 🪵0 · ✨0</div>
+
     <div id="toast" class="toast" hidden></div>
     <div id="fade" class="fade"></div>
 
@@ -37,6 +42,11 @@
       <div id="stick" class="stick" aria-label="移动摇杆">
         <div class="stick-ring"></div>
         <div id="stickKnob" class="stick-knob"></div>
+      </div>
+      <div id="toolBar" class="tool-bar">
+        <button class="tool-chip on" data-tool="hand" type="button" aria-label="空手">🖐</button>
+        <button class="tool-chip" data-tool="pick" type="button" aria-label="镐子">⛏</button>
+        <button class="tool-chip" data-tool="axe" type="button" aria-label="斧头">🪓</button>
       </div>
       <button id="jumpBtn" class="jump-btn" type="button" aria-label="跳跃">跳</button>
       <button id="netBtn" class="mini-btn" type="button" aria-label="联机">联</button>
