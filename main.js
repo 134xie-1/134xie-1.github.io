@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=18';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=18';
+import { mqttConnect, ntfyConnect } from './net.js?v=19';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=19';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2901,6 +2901,7 @@ const TOOL_DMG = {
   sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3 },
 };
 let curTool = 'hand';
+let swingAt = 0;
 let buildMat = 'stone';
 let pickUpgraded = false;
 let swordCrafted = false;
@@ -2982,10 +2983,15 @@ function makeToolMesh(kind) {
   const M = hex('#9a938a');
   const S = hex('#6b6560');
   if (kind === 'pick') {
-    b.box([-0.012, -0.012, -0.1], [0.012, 0.012, 0.18], H);
-    b.box([-0.03, -0.014, 0.12], [0.03, 0.014, 0.24], M);
-    b.box([-0.035, -0.014, 0.2], [-0.018, 0.014, 0.27], S);
-    b.box([0.018, -0.014, 0.2], [0.035, 0.014, 0.27], S);
+    // 镐：握柄 + 横梁 + 两端的尖（正脸朝向玩家）
+    b.box([-0.012, -0.012, -0.16], [0.012, 0.012, 0.2], H);
+    b.box([-0.019, -0.019, -0.12], [0.019, 0.019, -0.09], hex('#6a4a30'));
+    b.box([-0.019, -0.019, -0.05], [0.019, 0.019, -0.02], hex('#6a4a30'));
+    b.box([-0.09, -0.013, 0.19], [0.09, 0.013, 0.23], M);
+    b.box([-0.105, -0.013, 0.13], [-0.078, 0.013, 0.23], S);
+    b.box([0.078, -0.013, 0.13], [0.105, 0.013, 0.23], S);
+    b.box([-0.105, -0.013, 0.13], [-0.078, 0.013, 0.16], hex('#b8b2a8'));
+    b.box([0.078, -0.013, 0.13], [0.105, 0.013, 0.16], hex('#b8b2a8'));
   } else if (kind === 'sword') {
     // 木剑：握柄 + 剑格 + 剑身 + 剑尖
     const BLADE = hex('#e6d3a6');   // 浅木色剑身
@@ -3009,6 +3015,14 @@ function makeToolMesh(kind) {
     // 剑尖
     b.box([-0.03, -0.008, 0.33], [0.03, 0.008, 0.375], BLADE);
     b.box([-0.014, -0.006, 0.375], [0.014, 0.006, 0.4], BLADE2);
+  } else if (kind === 'axe') {
+    // 斧：握柄 + 左侧斧刃（正脸朝向玩家）
+    b.box([-0.012, -0.012, -0.16], [0.012, 0.012, 0.22], H);
+    b.box([-0.019, -0.019, -0.12], [0.019, 0.019, -0.09], hex('#6a4a30'));
+    b.box([-0.019, -0.019, -0.05], [0.019, 0.019, -0.02], hex('#6a4a30'));
+    b.box([-0.075, -0.013, 0.13], [0.03, 0.013, 0.25], M);
+    b.box([-0.085, -0.012, 0.14], [-0.065, 0.012, 0.24], hex('#b8b2a8'));
+    b.box([0.03, -0.011, 0.16], [0.045, 0.011, 0.22], S);
   } else {
     b.box([-0.012, -0.012, -0.14], [0.012, 0.012, 0.2], H);
     b.box([-0.05, -0.045, 0.16], [0.05, 0.045, 0.175], M);
@@ -3016,6 +3030,12 @@ function makeToolMesh(kind) {
   }
   return b.done();
 }
+// 每种工具的握持参数：gripZ = 握点在工具本地 z 轴的偏移，scale = 显示大小
+const TOOL_HOLD = {
+  pick: { gripZ: -0.03, scale: 0.95 },
+  axe: { gripZ: -0.03, scale: 0.95 },
+  sword: { gripZ: -0.07, scale: 0.92 },
+};
 const toolMeshes = {
   pick: uploadRaw(makeToolMesh('pick')),
   axe: uploadRaw(makeToolMesh('axe')),
@@ -3262,6 +3282,7 @@ function mineSwing() {
   const dmgTable = curTool === 'build' ? TOOL_DMG.hand : TOOL_DMG[curTool];
   let dm = dmgTable[targetedBlock.mat] || 0.34;
   if (curTool === 'pick' && pickUpgraded && (targetedBlock.mat === 'stone' || targetedBlock.mat === 'ore')) dm *= 1.5;
+  swingAt = performance.now();
   sfx(targetedBlock.mat === 'wood' ? 'hit_wood' : targetedBlock.mat === 'ore' ? 'hit_ore' : 'hit_stone');
   targetedBlock.dmg += dm;
   while (targetedBlock.dmg >= 1 && targetedBlock.hp > 0) {
@@ -3302,6 +3323,7 @@ function attackSwing() {
       if (net.status === 'on') netSend({ t: 'hit', target: pr.id, dmg, from: net.myName });
     }
   }
+  swingAt = performance.now();
   sfx(hitAny ? 'smack' : 'swing');
   if (hitAny) pvp.shake = 0.18;
 }
@@ -3855,15 +3877,59 @@ function render(time) {
         handTip = { px: tx, py: ty, pz: tz, R: [xx, xy, xz], U: [yx, yy, yz], F: [zx, zy, zz] };
       }
     }
-    // 右手里的工具
+    // 右手里的工具（新的握法：工具立着握在掌心，轴朝上偏前，正脸对着玩家，挥动时向前劈下）
     if (handTip && curTool !== 'hand' && toolMeshes[curTool]) {
       const h = handTip;
-      const tm = M4.multiply(new Float32Array([
-        h.R[0], h.R[1], h.R[2], 0,
-        h.U[0], h.U[1], h.U[2], 0,
-        h.F[0], h.F[1], h.F[2], 0,
-        h.px, h.py, h.pz, 1,
-      ]), M4.rotX(-0.4));
+      const hold = TOOL_HOLD[curTool] || { gripZ: -0.03, scale: 0.95 };
+      // 掌心：手部网格中心（handTip 在指尖外侧 0.06 左右）
+      const palmX = h.px - h.F[0] * 0.06;
+      const palmY = h.py - h.F[1] * 0.06;
+      const palmZ = h.pz - h.F[2] * 0.06;
+      // 工具轴：向上为主，略朝前、略向屏幕中央
+      let zx = h.U[0] * 0.86 + h.F[0] * 0.46 - h.R[0] * 0.20;
+      let zy = h.U[1] * 0.86 + h.F[1] * 0.46 - h.R[1] * 0.20;
+      let zz = h.U[2] * 0.86 + h.F[2] * 0.46 - h.R[2] * 0.20;
+      const zl = Math.hypot(zx, zy, zz) || 1;
+      zx /= zl; zy /= zl; zz /= zl;
+      // 工具 x 轴：右手方向在工具轴垂直平面上的投影
+      const dR = h.R[0] * zx + h.R[1] * zy + h.R[2] * zz;
+      let xx = h.R[0] - zx * dR;
+      let xy = h.R[1] - zy * dR;
+      let xz = h.R[2] - zz * dR;
+      const xl = Math.hypot(xx, xy, xz) || 1;
+      xx /= xl; xy /= xl; xz /= xl;
+      // 工具 y 轴 = z × x，大体朝向玩家（工具的正脸对着屏幕）
+      let yx = zy * xz - zz * xy;
+      let yy = zz * xx - zx * xz;
+      let yz = zx * xy - zy * xx;
+      const yl = Math.hypot(yx, yy, yz) || 1;
+      yx /= yl; yy /= yl; yz /= yl;
+      // 挥动：240ms 内绕 x 轴把工具尖往前方劈下
+      let swing = 0;
+      if (swingAt) {
+        const st = (performance.now() - swingAt) / 240;
+        if (st < 1) swing = Math.sin(st * Math.PI) * 1.05;
+        else swingAt = 0;
+      }
+      const cs = Math.cos(swing), sn = Math.sin(swing);
+      const yx2 = yx * cs + zx * sn;
+      const yy2 = yy * cs + zy * sn;
+      const yz2 = yz * cs + zz * sn;
+      const zx2 = zx * cs - yx * sn;
+      const zy2 = zy * cs - yy * sn;
+      const zz2 = zz * cs - yz * sn;
+      const sc2 = hold.scale;
+      // 握点：让工具的 gripZ 处落在掌心
+      const offZ = hold.gripZ * sc2;
+      const tx = palmX - zx2 * offZ;
+      const ty = palmY - zy2 * offZ;
+      const tz = palmZ - zz2 * offZ;
+      const tm = new Float32Array([
+        xx * sc2, xy * sc2, xz * sc2, 0,
+        yx2 * sc2, yy2 * sc2, yz2 * sc2, 0,
+        zx2 * sc2, zy2 * sc2, zz2 * sc2, 0,
+        tx, ty, tz, 1,
+      ]);
       drawMesh(toolMeshes[curTool], tm, {});
     }
   }
