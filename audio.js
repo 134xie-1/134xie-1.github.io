@@ -130,6 +130,7 @@ export function sfx(name) {
     // 饥饿值：肚子咕噜叫 / 吃东西的咀嚼声
     case 'hungry': tone({ freq: 120, freq2: 72, type: 'sawtooth', dur: 0.34, gain: 0.075 }); tone({ freq: 100, freq2: 62, type: 'triangle', dur: 0.42, gain: 0.065, delay: 0.1 }); noise({ dur: 0.25, gain: 0.045, filterFreq: 260, q: 1.2, sweepTo: 130 }); break;
     case 'eat': noise({ dur: 0.055, gain: 0.17, filterFreq: 680, q: 1.3 }); noise({ dur: 0.06, gain: 0.14, filterFreq: 900, q: 1.3, delay: 0.09 }); noise({ dur: 0.05, gain: 0.1, filterFreq: 560, q: 1.1, delay: 0.18 }); break;
+    case 'heal': tone({ freq: 523, dur: 0.14, gain: 0.06 }); tone({ freq: 784, dur: 0.2, gain: 0.06, delay: 0.1 }); break;
     case 'hit_stone': noise({ dur: 0.05, gain: 0.26, filterFreq: 1900, q: 2 }); tone({ freq: 2300, freq2: 1700, type: 'triangle', dur: 0.05, gain: 0.1 }); break;
     case 'hit_ore': noise({ dur: 0.05, gain: 0.24, filterFreq: 2100, q: 2 }); tone({ freq: 2600, freq2: 1900, type: 'triangle', dur: 0.07, gain: 0.12 }); break;
     case 'hit_wood': noise({ dur: 0.06, gain: 0.22, filterFreq: 650, q: 1.4 }); tone({ freq: 260, freq2: 180, type: 'triangle', dur: 0.06, gain: 0.1 }); break;
