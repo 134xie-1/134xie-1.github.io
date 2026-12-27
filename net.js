@@ -2,11 +2,11 @@
 // 联机传输层：
 // - 极简 MQTT 3.1.1 over WebSocket（三个公共服务器）
 // - ntfy 纯 HTTPS 发布/订阅（EventSource 收、SDK fetch 发）
-// 都带自动重连与退避，连接断开后自己恢复，不再轻易掉线。
+// 都带自动重连与退避；握手超时 / 断线会自动重试，不容易掉线。
 // ============================================================
 
 function backoffMs(retry) {
-  return Math.min(1000 * Math.pow(2, retry), 15000);
+  return Math.min(1000 * Math.pow(2, retry), 12000);
 }
 
 export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
@@ -42,88 +42,129 @@ export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
 
   function connect() {
     if (manualClose) return;
+    let sock;
     try {
-      ws = new WebSocket(url);
+      sock = new WebSocket(url);
     } catch (err) {
       onError && onError(err);
       scheduleReconnect();
       return;
     }
-    ws.binaryType = 'arraybuffer';
-    ws.onopen = () => {
-      const vh = [0, 4, ...enc('MQTT'), 4, 0x02, 0, 30];
-      const body = [...vh, ...str(clientId)];
-      ws.send(new Uint8Array([0x10, ...varint(body.length), ...body]).buffer);
+    ws = sock;
+    alive = false;
+    let hsTimer = 0;
+    try { sock.binaryType = 'arraybuffer'; } catch (err) { /* ignore */ }
+
+    sock.onopen = () => {
+      if (sock !== ws) return;
+      try {
+        const vh = [0, 4, ...enc('MQTT'), 4, 0x02, 0, 30];
+        const body = [...vh, ...str(clientId)];
+        sock.send(new Uint8Array([0x10, ...varint(body.length), ...body]).buffer);
+      } catch (err) {
+        try { sock.close(); } catch (e) { /* ignore */ }
+        return;
+      }
+      clearTimeout(hsTimer);
+      // 8 秒还没收到 CONNACK（服务器卡住/半开连接）就关掉重连
+      hsTimer = setTimeout(() => {
+        if (sock === ws && !alive) {
+          try { sock.close(); } catch (err) { /* ignore */ }
+        }
+      }, 8000);
     };
-    ws.onmessage = (ev) => {
-      const buf = new Uint8Array(ev.data);
+
+    sock.onmessage = (ev) => {
+      if (sock !== ws) return;
+      let buf;
+      try { buf = new Uint8Array(ev.data); } catch (err) { return; }
       let i = 0;
       const b0 = buf[i++];
       let mul = 1;
       let rl = 0;
       for (;;) {
+        if (i >= buf.length) return;
         const d = buf[i++];
         rl += (d & 127) * mul;
         if (!(d & 128)) break;
         mul *= 128;
+        if (i > 4) return;
       }
       const kind = b0 & 0xF0;
       if (kind === 0x20) {
         if (buf[i] === 0) {
+          clearTimeout(hsTimer);
           alive = true;
           retry = 0;
           onOpen && onOpen();
         } else {
           onError && onError(new Error('MQTT CONNACK ' + buf[i]));
+          try { sock.close(); } catch (err) { /* ignore */ }
         }
       } else if (kind === 0x30) {
         const qos = (b0 >> 1) & 3;
+        if (i + 1 >= buf.length) return;
         const tl = (buf[i] << 8) | buf[i + 1];
         const topic = dec.decode(buf.subarray(i + 2, i + 2 + tl));
         const payload = dec.decode(buf.subarray(i + 2 + tl + (qos > 0 ? 2 : 0)));
         onMessage && onMessage(topic, payload);
       }
     };
-    ws.onclose = () => {
+
+    sock.onclose = () => {
+      if (sock !== ws) return;
+      clearTimeout(hsTimer);
       const wasAlive = alive;
       alive = false;
       onClose && onClose();
       if (wasAlive || !manualClose) scheduleReconnect();
     };
-    ws.onerror = (e) => onError && onError(e);
+    sock.onerror = (e) => {
+      if (sock === ws) onError && onError(e);
+    };
   }
   connect();
 
   return {
     get alive() {
-      return alive;
+      return alive && !!ws && ws.readyState === 1;
     },
     subscribe(topic) {
       if (!ws || ws.readyState !== 1) return;
-      const body = [0, 1, ...str(topic), 0];
-      ws.send(new Uint8Array([0x82, ...varint(body.length), ...body]).buffer);
+      try {
+        const body = [0, 1, ...str(topic), 0];
+        ws.send(new Uint8Array([0x82, ...varint(body.length), ...body]).buffer);
+      } catch (err) { /* ignore */ }
     },
     publish(topic, payload) {
-      if (!ws || ws.readyState !== 1) return;
-      const body = [...str(topic), ...enc(payload)];
-      ws.send(new Uint8Array([0x30, ...varint(body.length), ...body]).buffer);
+      if (!ws || ws.readyState !== 1) return false;
+      try {
+        const body = [...str(topic), ...enc(payload)];
+        ws.send(new Uint8Array([0x30, ...varint(body.length), ...body]).buffer);
+        return true;
+      } catch (err) {
+        return false;
+      }
     },
     ping() {
-      if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xC0, 0]).buffer);
+      if (ws && ws.readyState === 1) {
+        try { ws.send(new Uint8Array([0xC0, 0]).buffer); } catch (err) { /* ignore */ }
+      }
     },
     close() {
       manualClose = true;
       clearTimeout(retryTimer);
-      try {
-        ws && ws.close();
-      } catch (err) { /* ignore */ }
+      alive = false;
+      const old = ws;
+      ws = null;
+      try { old && old.close(); } catch (err) { /* ignore */ }
     },
   };
 }
 
-export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
+export function ntfyConnect(topic, { onOpen, onMessage, onError, onClose }) {
   let es = null;
-  let opened = false;
+  let isOpen = false;
   let closed = false;
   let retry = 0;
   let retryTimer = 0;
@@ -136,21 +177,23 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
 
   function connect() {
     if (closed) return;
+    let src;
     try {
-      es = new EventSource('https://ntfy.sh/' + topic + '/sse');
+      src = new EventSource('https://ntfy.sh/' + topic + '/sse');
     } catch (err) {
       onError && onError(err);
       scheduleReconnect();
       return;
     }
-    es.onopen = () => {
+    es = src;
+    src.onopen = () => {
+      if (src !== es) return;
       retry = 0;
-      if (!opened) {
-        opened = true;
-        onOpen && onOpen();
-      }
+      isOpen = true;
+      onOpen && onOpen();
     };
-    es.onmessage = (e) => {
+    src.onmessage = (e) => {
+      if (src !== es) return;
       // ntfy 的 SSE 事件是包装 JSON：真正的消息在 message 字段里
       let data = e.data;
       try {
@@ -159,12 +202,16 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
       } catch (err) { /* 原样传递 */ }
       onMessage && onMessage(topic, data);
     };
-    es.onerror = () => {
-      // EventSource 通常自动重连；若彻底关闭则手动重建
-      if (es && es.readyState === 2) {
-        try { es.close(); } catch (err) { /* ignore */ }
-        es = null;
-        opened = false;
+    src.onerror = () => {
+      if (src !== es) return;
+      if (isOpen) {
+        isOpen = false;
+        onClose && onClose();
+      }
+      // EventSource 在连接中(0)会自动重连；彻底关闭(2)时手动重建
+      if (src.readyState === 2) {
+        try { src.close(); } catch (err) { /* ignore */ }
+        if (src === es) es = null;
         scheduleReconnect();
       }
     };
@@ -173,7 +220,7 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
 
   return {
     get alive() {
-      return opened && !!es && es.readyState === 1;
+      return isOpen && !!es && es.readyState === 1;
     },
     publish(t, payload) {
       // Mini App 的 fishapp:// 来源会被 ntfy 拒发；优先走 Fish Pocket SDK
@@ -182,17 +229,21 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
         ? window.fishpocket.net.fetch
         : fetch;
       try {
-        f('https://ntfy.sh/' + topic, { method: 'POST', body: payload }).catch(() => {});
-      } catch (err) { /* ignore */ }
+        const r = f('https://ntfy.sh/' + (t || topic), { method: 'POST', body: payload });
+        if (r && r.catch) r.catch(() => {});
+        return true;
+      } catch (err) {
+        return false;
+      }
     },
     ping() { /* SSE keepalive 自带 */ },
     close() {
       closed = true;
       clearTimeout(retryTimer);
-      opened = false;
-      try {
-        es && es.close();
-      } catch (err) { /* ignore */ }
+      isOpen = false;
+      const old = es;
+      es = null;
+      try { old && old.close(); } catch (err) { /* ignore */ }
     },
   };
 }
