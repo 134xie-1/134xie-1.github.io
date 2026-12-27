@@ -203,7 +203,7 @@ body.immersive .sheet {
   .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
   .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(18px + var(--s-bottom)); font-size: 15px; }
   .interact-btn { bottom: calc(92px + var(--s-bottom)); }
-  .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(104px + var(--s-bottom)); }
+  .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(164px + var(--s-bottom)); }
 }
 
 .hint {
@@ -305,7 +305,7 @@ body.immersive .sheet {
 .flower-badge {
   position: absolute;
   right: calc(20px + var(--s-right));
-  bottom: calc(168px + var(--s-bottom));
+  bottom: calc(204px + var(--s-bottom));
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(8, 14, 26, 0.42);
@@ -766,8 +766,8 @@ body.immersive .sheet {
 /* ---------- 联机 ---------- */
 .mini-btn {
   position: absolute;
-  right: calc(24px + var(--s-right));
-  bottom: calc(116px + var(--s-bottom));
+  right: calc(12px + var(--s-right));
+  top: calc(62px + var(--s-top));
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -1270,7 +1270,7 @@ body.landscape .stick { width: 100px; height: 100px; left: 14px; bottom: calc(14
 body.landscape .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
 body.landscape .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(18px + var(--s-bottom)); font-size: 15px; }
 body.landscape .interact-btn { bottom: calc(92px + var(--s-bottom)); }
-body.landscape .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(104px + var(--s-bottom)); }
+body.landscape .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(164px + var(--s-bottom)); }
 body.landscape .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(120px + var(--s-bottom)); }
 body.landscape .tool-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
 body.landscape .block-bar { right: calc(14px + var(--s-right)); bottom: calc(110px + var(--s-bottom)); }
@@ -1280,3 +1280,46 @@ body.landscape .block-chip { width: 44px; height: 44px; border-radius: 14px; fon
 @supports not (height: 100dvh) {
   body.landscape #app { width: 100vh; height: 100vw; }
 }
+
+/* ---------- 我的世界式操作按钮 ---------- */
+.attack-btn {
+  position: absolute;
+  right: calc(18px + var(--s-right));
+  bottom: calc(118px + var(--s-bottom));
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(8, 14, 26, 0.55);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: #fff;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+  z-index: 3;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.attack-btn .atk-ico { font-size: 22px; line-height: 1; }
+.attack-btn .atk-label { font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+.attack-btn.holding, .attack-btn:active {
+  transform: scale(0.93);
+  background: rgba(255, 255, 255, 0.24);
+}
+
+@media (orientation: landscape) {
+  .attack-btn { right: calc(14px + var(--s-right)); bottom: calc(96px + var(--s-bottom)); width: 62px; height: 62px; }
+  .attack-btn .atk-ico { font-size: 19px; }
+}
+body.landscape .attack-btn { right: calc(14px + var(--s-right)); bottom: calc(96px + var(--s-bottom)); width: 62px; height: 62px; }
+body.landscape .attack-btn .atk-ico { font-size: 19px; }

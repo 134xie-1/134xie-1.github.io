@@ -1,6 +1,6 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=15';
+import { mqttConnect, ntfyConnect } from './net.js?v=16';
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
@@ -16,6 +16,8 @@ const stickEl = document.getElementById('stick');
 const stickKnob = document.getElementById('stickKnob');
 const jumpBtn = document.getElementById('jumpBtn');
 const interactBtn = document.getElementById('interactBtn');
+const attackBtn = document.getElementById('attackBtn');
+const attackLabel = document.getElementById('attackLabel');
 const toastEl = document.getElementById('toast');
 const fadeEl = document.getElementById('fade');
 const flowerBadge = document.getElementById('flowerBadge');
@@ -2276,6 +2278,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit2') setTool('pick');
   if (e.code === 'Digit3') setTool('axe');
   if (e.code === 'KeyE' && state.mode === 'first') trigger();
+  if (e.code === 'KeyR' && state.mode === 'first') attackHit();
   if (e.code === 'KeyF') setImmersive(!immersive);
   if (e.code === 'KeyL') setLandscape(!landscapeOn);
   if (e.code === 'KeyG') toggleGyro();
@@ -2390,23 +2393,19 @@ function setPrompt(it) {
   interactBtn.hidden = false;
   interactBtn.textContent = it.label();
 }
+function updateAttackLabel() {
+  const blk = targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat] && BLOCK_MATS[targetedBlock.mat].hp > 0;
+  attackLabel.textContent = blk ? '挖掘' : '攻击';
+}
 function updatePrompt() {
   if (state.mode !== 'first' || sleepAnim || journalOpen) {
     setPrompt(null);
     return;
   }
-  // 建筑模式优先
+  updateAttackLabel();
+  // 右键「使用」：建筑模式下是放置；否则只显示可交互物（门/灯/床/篝火/花/工作台）
   if (curTool === 'build') {
     setPrompt({ label: () => '放置 ' + BLOCK_MATS[buildMat].label });
-    return;
-  }
-  // 挖矿/攻击优先于普通交互
-  if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
-    setPrompt({ label: () => '挖掘 ' + BLOCK_MATS[targetedBlock.mat].label + ' · ' + TOOL_NAMES[curTool] });
-    return;
-  }
-  if (pvpActive) {
-    setPrompt({ label: () => (curTool === 'axe' ? '挥斧攻击' : curTool === 'pick' ? '挥镐攻击' : '挥拳攻击') });
     return;
   }
   let best = null;
@@ -2442,22 +2441,44 @@ function trigger() {
     tryPlace();
     return;
   }
+  if (promptTarget) promptTarget.act();
+}
+// ---- 我的世界式操作：左键攻击/挖掘（按住连续），右键使用/放置 ----
+function attackHit() {
+  if (state.mode !== 'first' || sleepAnim || journalOpen) return;
   if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     mineSwing();
     return;
   }
-  if (pvpActive) {
-    attackSwing();
-    return;
-  }
-  if (promptTarget) promptTarget.act();
+  if (pvpActive) attackSwing();
 }
+let attackHoldTimer = 0;
+function startAttackHold() {
+  attackHit();
+  clearInterval(attackHoldTimer);
+  attackHoldTimer = setInterval(attackHit, 260);
+  attackBtn.classList.add('holding');
+}
+function stopAttackHold() {
+  clearInterval(attackHoldTimer);
+  attackBtn.classList.remove('holding');
+}
+attackBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  startAttackHold();
+  hideHint();
+});
+attackBtn.addEventListener('pointerup', stopAttackHold);
+attackBtn.addEventListener('pointercancel', stopAttackHold);
+attackBtn.addEventListener('lostpointercapture', stopAttackHold);
+
 let miningHoldTimer = 0;
 function startSwing() {
   trigger();
   clearInterval(miningHoldTimer);
+  // 只有放置方块才支持按住连放
   miningHoldTimer = setInterval(() => {
-    if (!interactBtn.hidden) trigger();
+    if (curTool === 'build' && !interactBtn.hidden) trigger();
   }, 320);
 }
 function stopSwing() {
@@ -3190,7 +3211,8 @@ function mineSwing() {
   if (!targetedBlock || !targetedBlock.alive) return;
   const m = BLOCK_MATS[targetedBlock.mat];
   if (m.hp < 0) return;
-  let dm = TOOL_DMG[curTool][targetedBlock.mat] || 0.34;
+  const dmgTable = curTool === 'build' ? TOOL_DMG.hand : TOOL_DMG[curTool];
+  let dm = dmgTable[targetedBlock.mat] || 0.34;
   if (curTool === 'pick' && pickUpgraded && (targetedBlock.mat === 'stone' || targetedBlock.mat === 'ore')) dm *= 1.5;
   targetedBlock.dmg += dm;
   while (targetedBlock.dmg >= 1 && targetedBlock.hp > 0) {
@@ -4336,6 +4358,7 @@ window.__isle = {
   attackSwing,
   breakBlock: (i) => breakBlock(blocks[i]),
   pvpTakeHit,
+  attackHit,
   setLandscape,
   get landscape() { return { on: landscapeOn, rotated: landscapeRotated() }; },
   craftDo,
