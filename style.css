@@ -1629,3 +1629,65 @@ body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124
   color: rgba(255, 255, 255, 0.5);
   margin-top: 2px;
 }
+
+/* ---------- 攻击冷却小剑（准星下方，横向，透明底 + 白色冷却条从剑尖往剑柄填） ---------- */
+.atk-cd {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translateX(-50%);
+  width: 46px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.atk-cd .sword {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1px;
+}
+
+.atk-cd .sword i { display: block; }
+
+.atk-cd .s-hilt {
+  width: 7px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.atk-cd .s-guard {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.atk-cd .s-blade {
+  width: 24px;
+  height: 4px;
+  border-radius: 1px 0 0 1px;
+  background: currentColor;
+}
+
+.atk-cd .s-tip {
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid currentColor;
+}
+
+.atk-cd .base { color: rgba(255, 255, 255, 0.30); }
+
+.atk-cd .fill {
+  color: #ffffff;
+  clip-path: inset(0 0 0 100%);
+}
+
+.atk-cd.ready .fill {
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.85));
+}
