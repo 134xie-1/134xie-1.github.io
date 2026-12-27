@@ -1521,6 +1521,13 @@ body.landscape .attack-btn .atk-ico { font-size: 19px; }
 }
 .bag-cell.dragging { opacity: 0.35; }
 
+/* 背包里的小工作台（只做简单物品） */
+.bag-craft-list { gap: 6px; }
+.bag-craft-list .craft-item { padding: 7px 10px; }
+.bag-craft-list .craft-icon { font-size: 20px; }
+.bag-craft-list .craft-body b { font-size: 13px; }
+.bag-craft-list .craft-body i { font-size: 11px; }
+
 /* 长按拖动时跟着手指的物品 */
 .drag-ghost {
   position: absolute;
