@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=26';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=26';
+import { mqttConnect, ntfyConnect } from './net.js?v=27';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=27';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1892,7 +1892,10 @@ const COLLIDERS = [
 
 const HOUSE_FLOOR_Y = HOUSE.baseY + HOUSE.floorLocal * HOUSE.S;
 
+const state = { mode: 'orbit', world: 'isle' };
+
 function groundAt(x, z) {
+  if (state.world === 'mc') return MC.baseY;
   const hl = houseLocal(x, z);
   if (Math.abs(hl.x) < 0.62 && hl.z > -0.48 && hl.z < 0.48) return HOUSE_FLOOR_Y;
   if (Math.abs(hl.x) < 0.29 && hl.z >= 0.48 && hl.z < 0.73) return HOUSE_FLOOR_Y;
@@ -1921,6 +1924,7 @@ const FURNITURE = [
 ];
 
 function blocked(x, z) {
+  if (state.world === 'mc' && (Math.abs(x) > MC.half || Math.abs(z) > MC.half)) return true;
   const r = Math.hypot(x, z);
   if (r > ISLE_R - 0.35) return true;
   for (let i = 0; i < blocks.length; i++) {
@@ -1962,7 +1966,6 @@ player.ground = groundAt(player.x, player.z);
 
 /* ---------- state + camera + input ---------- */
 
-const state = { mode: 'orbit' };
 const CAM_LOOK = [0, -1.35, 0];
 let DEFAULT_CAM = { az: 0.04, el: 0.34, dist: 15 };
 const cam = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.dist };
@@ -2465,9 +2468,9 @@ function updatePrompt() {
     return;
   }
   updateAttackLabel();
-  // 右键「使用」：建筑模式下是放置；否则只显示可交互物（门/灯/床/篝火/花/工作台）
-  if (curTool === 'build') {
-    setPrompt({ label: () => '放置 ' + BLOCK_MATS[buildMat].label });
+  // 我的世界世界没有门/花这些可交互物，使用按钮隐藏
+  if (state.world === 'mc') {
+    setPrompt(null);
     return;
   }
   let best = null;
@@ -2499,11 +2502,8 @@ function updatePrompt() {
   }
 }
 function trigger() {
-  if (curTool === 'build') {
-    tryPlace();
-    return;
-  }
-  if (promptTarget) promptTarget.act();
+  if (promptTarget) { promptTarget.act(); return; }
+  if (curTool === 'build') tryPlace();
 }
 // ---- 我的世界式操作：左键攻击/挖掘（按住连续），右键使用/放置 ----
 function attackHit() {
@@ -2601,20 +2601,33 @@ interactBtn.addEventListener('pointerup', endUseHold);
 interactBtn.addEventListener('pointercancel', endUseHold);
 interactBtn.addEventListener('lostpointercapture', endUseHold);
 
-// ---- MC 模式「放置」按钮：按住连放，拖动转视角 ----
+// ---- 「放置」按钮（和攻击按钮同样大小/样式，常驻）：按住连放，拖动转视角 ----
 const placeBtn = document.getElementById('placeBtn');
 const placeIcon = document.getElementById('placeIcon');
 let placeHoldTimer = 0;
 let placeLook = null;
+// 按放置：如果当前拿的不是方块，自动选快捷栏里第一个可放置的方块
+function placePressed() {
+  if (state.mode !== 'first' || sleepAnim || journalOpen) return;
+  if (curTool !== 'build') {
+    const s = hotSlots.find((q) => q && ITEMS[q.id] && ITEMS[q.id].place);
+    if (!s) { toast('快捷栏里没有可放置的方块'); return; }
+    buildMat = ITEMS[s.id].place;
+    setTool('build');
+    hotBarUpdate();
+    blockBarUpdate();
+  }
+  tryPlace();
+}
 if (placeBtn) {
   placeBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     try { if (placeBtn.setPointerCapture) placeBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const pt = fixPoint(e);
     placeLook = { id: e.pointerId, x: pt.x, y: pt.y };
-    tryPlace();
+    placePressed();
     clearInterval(placeHoldTimer);
-    placeHoldTimer = setInterval(() => { if (!placeBtn.hidden) tryPlace(); }, 320);
+    placeHoldTimer = setInterval(() => { placePressed(); }, 340);
     placeBtn.classList.add('holding');
     hideHint();
   });
@@ -2639,15 +2652,11 @@ if (placeBtn) {
   placeBtn.addEventListener('lostpointercapture', endPlaceHold);
 }
 
-// 每 50ms 同步放置按钮的显示（仅 MC 模式 + 建筑模式）
+// 每 80ms 同步放置按钮上的图标（当前选中的方块）
 setInterval(() => {
-  if (!placeBtn) return;
-  const show = ctrlMode === 'mc' && state.mode === 'first' && curTool === 'build' && !journalOpen && !sleepAnim;
-  if (placeBtn.hidden === show) placeBtn.hidden = !show;
-  if (show && placeIcon) {
-    const ic = (ITEMS[buildMat] && ITEMS[buildMat].icon) || '🧱';
-    if (placeIcon.textContent !== ic) placeIcon.textContent = ic;
-  }
+  if (!placeIcon) return;
+  const ic = (curTool === 'build' && ITEMS[buildMat] && ITEMS[buildMat].icon) || '🧱';
+  if (placeIcon.textContent !== ic) placeIcon.textContent = ic;
 }, 80);
 
 let toastTimer = 0;
@@ -2728,7 +2737,7 @@ function netSend(obj, opts) {
   }
 }
 function netSendHello() {
-  netSend({ t: 'hello', name: net.myName, color: net.myColor });
+  netSend({ t: 'hello', name: net.myName, color: net.myColor, w: state.world });
 }
 function makeGhostMeshes(colorIdx) {
   const idx = ((colorIdx % PEER_COLORS.length) + PEER_COLORS.length) % PEER_COLORS.length;
@@ -2803,12 +2812,15 @@ function netHandleMessage(topic, payload) {
   if (msg.t === 'hello') {
     const isNew = !net.peers.has(msg.id);
     netAddPeer(msg.id, msg.name, msg.color);
+    const hp = net.peers.get(msg.id);
+    if (hp) hp.w = msg.w || hp.w || 'isle';
     if (isNew) netReplyHello();
   } else if (msg.t === 'pos') {
     const pr = net.peers.get(msg.id);
     if (!pr) return;
     pr.x = msg.x; pr.z = msg.z; pr.yaw = msg.yaw; pr.jy = msg.jy || 0;
     pr.mv = !!msg.mv; pr.sw = !!msg.sw;
+    pr.w = msg.w || pr.w || 'isle';
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
@@ -2824,6 +2836,7 @@ function netHandleMessage(topic, payload) {
       b.dmg = msg.dmg || 0;
       b.alive = true;
     }
+    if (b.mc) mcDirty = true;
   } else if (msg.t === 'place') {
     if (!msg.mat || !BLOCK_MATS[msg.mat]) return;
     if (blockByKey(blockKey(msg.x, msg.y, msg.z))) return;
@@ -2979,7 +2992,7 @@ setInterval(() => {
   // MQTT 通道高频同步；ntfy 有限流，每 1 秒补一发
   const full = now - net.lastNtfyPos > 1000;
   if (full) net.lastNtfyPos = now;
-  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming }, { onlyMqtt: !full });
+  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, w: state.world }, { onlyMqtt: !full });
 }, 150);
 setInterval(() => {
   if (net.status === 'on' && net.room) {
@@ -2988,7 +3001,7 @@ setInterval(() => {
       net.lastNtfyHello = now;
       netSendHello();
     } else {
-      netSend({ t: 'hello', name: net.myName, color: net.myColor }, { onlyMqtt: true });
+      netSend({ t: 'hello', name: net.myName, color: net.myColor, w: state.world }, { onlyMqtt: true });
     }
     const kinds = [...new Set(net.conns.filter((c) => c.alive).map((c) => c.kind === 'ntfy' ? 'ntfy' : 'mqtt'))];
     netStatusEl.textContent = '已连接 · 房间 ' + net.room + (kinds.length ? ' · 通道 ' + kinds.join('+') : '');
@@ -3057,6 +3070,8 @@ const BLOCK_MATS = {
   wood: { color: '#8a5f3d', hp: 3, tool: 'axe', drop: 'wood', label: '木料', place: true },
   ore: { color: '#c9a24b', hp: 5, tool: 'pick', drop: 'ore', label: '矿石', place: false },
   moss: { color: '#5f9c50', hp: 2, tool: null, drop: 'stone', label: '苔石', place: true },
+  dirt: { color: '#7a5a3f', hp: 2, tool: null, drop: null, label: '泥土', place: false },
+  leaf: { color: '#3f7a3a', hp: 1, tool: null, drop: null, label: '树叶', place: false },
   plank: { color: '#a97c50', hp: 2, tool: 'axe', drop: 'wood', label: '木板', place: true },
   torch: { color: '#ffb85e', hp: 1, tool: null, drop: 'torch', label: '火把', place: true },
   pillar: { color: '#a89f92', hp: -1, tool: null, drop: null, label: '', place: false },
@@ -3252,10 +3267,10 @@ if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest
 const shards = [];
 const TOOL_NAMES = { hand: '空手', pick: '镐子', axe: '斧头', sword: '木剑', build: '方块' };
 const TOOL_DMG = {
-  hand: { stone: 0.34, ore: 0.2, wood: 0.34, moss: 0.5 },
-  pick: { stone: 1, ore: 1, wood: 0.4, moss: 1 },
-  axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8 },
-  sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3 },
+  hand: { stone: 0.34, ore: 0.2, wood: 0.34, moss: 0.5, dirt: 0.7, leaf: 0.9 },
+  pick: { stone: 1, ore: 1, wood: 0.4, moss: 1, dirt: 1, leaf: 1 },
+  axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8, dirt: 1, leaf: 1.3 },
+  sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6 },
 };
 let curTool = 'hand';
 let swingAt = 0;
@@ -3437,6 +3452,143 @@ function placeBlocks() {
 }
 placeBlocks();
 
+/* ---------- 我的世界（方块世界） ---------- */
+const MC = { baseY: 34, N: 21, half: 2.94, built: false };
+MC.half = (MC.N * BLOCK) / 2;
+let mcMesh = null;
+let mcDirty = false;
+const mcByKey = new Map();
+function mcKeyOf(ix, iy, iz) { return ix + ',' + iy + ',' + iz; }
+function mcBlockAt(ix, iy, iz) { return mcByKey.get(mcKeyOf(ix, iy, iz)) || null; }
+function mcPush(ix, iy, iz, mat, onlyEmpty) {
+  const key = mcKeyOf(ix, iy, iz);
+  const old = mcByKey.get(key);
+  if (old && old.alive && onlyEmpty) return old;
+  const x = ix * BLOCK, z = iz * BLOCK, y = MC.baseY + (iy + 0.5) * BLOCK;
+  let b = old || blockByKey(blockKey(x, y, z));
+  if (!b) {
+    b = { x, y, z, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0 };
+    pushBlock(b, true);
+  }
+  b.mat = mat;
+  b.hp = BLOCK_MATS[mat].hp;
+  b.dmg = 0;
+  b.alive = true;
+  b.respawnAt = 0;
+  b.mc = true;
+  b.mcix = ix; b.mciy = iy; b.mciz = iz;
+  mcByKey.set(key, b);
+  return b;
+}
+function mcHeightAt(ix, iz) {
+  if (Math.abs(ix) <= 2 && Math.abs(iz) <= 2) return 2; // 出生平台
+  let h = 2;
+  h += Math.round(1.2 + 1.2 * Math.sin(ix * 0.55 + 0.7) * Math.cos(iz * 0.5 - 0.3));
+  const dh = Math.hypot(ix - 5, iz + 4);
+  if (dh < 3.5) h += Math.round((3.5 - dh) * 0.9);
+  const dh2 = Math.hypot(ix + 5, iz + 5);
+  if (dh2 < 3) h += Math.round((3 - dh2) * 0.8);
+  return Math.max(1, Math.min(6, h));
+}
+function buildMcWorld() {
+  if (MC.built) return;
+  MC.built = true;
+  const R = (MC.N - 1) / 2;
+  const rnd = rng(20261227);
+  for (let ix = -R; ix <= R; ix++) {
+    for (let iz = -R; iz <= R; iz++) {
+      const h = mcHeightAt(ix, iz);
+      for (let iy = 0; iy < h; iy++) {
+        let mat = 'stone';
+        if (iy === h - 1) mat = 'moss';
+        else if (iy === h - 2) mat = 'dirt';
+        else if (rnd() < 0.08) mat = 'ore';
+        mcPush(ix, iy, iz, mat, false);
+      }
+    }
+  }
+  // 几棵树
+  const trees = [[-4, 2], [4, 2], [-4, -4], [5, 5]];
+  for (const [tx, tz] of trees) {
+    let baseH = 1;
+    for (let ax = tx - 1; ax <= tx + 1; ax++) for (let az = tz - 1; az <= tz + 1; az++) baseH = Math.max(baseH, mcHeightAt(ax, az));
+    const trunkH = 3;
+    for (let k = 0; k < trunkH; k++) mcPush(tx, baseH + k, tz, 'wood', false);
+    for (let ax = tx - 1; ax <= tx + 1; ax++) for (let az = tz - 1; az <= tz + 1; az++) {
+      if (!(ax === tx && az === tz)) mcPush(ax, baseH + trunkH, az, 'leaf', true);
+      if (Math.abs(ax - tx) + Math.abs(az - tz) <= 1) mcPush(ax, baseH + trunkH + 1, az, 'leaf', true);
+    }
+    mcPush(tx, baseH + trunkH + 2, tz, 'leaf', true);
+  }
+  mcDirty = true;
+}
+// 合并成一个网格（只画可见面，带方向明暗，像素方块感）
+function mcRebuildMesh() {
+  mcDirty = false;
+  const CELL = BLOCK;
+  const b = miniBuilder(9001);
+  const COLORS = {
+    stone: hex('#8f887e'), ore: hex('#c9a24b'), moss: hex('#5f9c50'),
+    dirt: hex('#7a5a3f'), wood: hex('#7a5638'), leaf: hex('#3e7a3a'),
+  };
+  const dirs = [
+    [0, 1, 0, 1.0], [0, -1, 0, 0.55],
+    [1, 0, 0, 0.82], [-1, 0, 0, 0.82], [0, 0, 1, 0.72], [0, 0, -1, 0.72],
+  ];
+  for (const blk of mcByKey.values()) {
+    if (!blk.alive) continue;
+    const ix = blk.mcix, iy = blk.mciy, iz = blk.mciz;
+    const x0 = (ix - 0.5) * CELL, x1 = x0 + CELL;
+    const y0 = MC.baseY + iy * CELL, y1 = y0 + CELL;
+    const z0 = (iz - 0.5) * CELL, z1 = z0 + CELL;
+    const base = COLORS[blk.mat] || COLORS.stone;
+    const ref = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+    for (const [dx, dy, dz, f] of dirs) {
+      const nb = mcBlockAt(ix + dx, iy + dy, iz + dz);
+      if (nb && nb.alive) continue;
+      const col = [base[0] * f, base[1] * f, base[2] * f];
+      if (dx === 1) b.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], col, ref);
+      else if (dx === -1) b.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], col, ref);
+      else if (dy === 1) b.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], col, ref);
+      else if (dy === -1) b.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], col, ref);
+      else if (dz === 1) b.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], col, ref);
+      else b.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], col, ref);
+    }
+  }
+  const mesh = b.done();
+  if (mcMesh) { try { gl.deleteBuffer(mcMesh.buf); } catch (err) { /* ignore */ } }
+  mcMesh = uploadRaw(mesh);
+}
+function renderGameCards() {
+  const a = document.getElementById('gameIsleBtn');
+  const b = document.getElementById('gameMcBtn');
+  if (a) a.classList.toggle('on', state.world === 'isle');
+  if (b) b.classList.toggle('on', state.world === 'mc');
+}
+function setWorld(w, quiet) {
+  w = w === 'mc' ? 'mc' : 'isle';
+  if (state.world === w) { if (!quiet) closeMenu(); return; }
+  state.world = w;
+  try { myStore.set('world', w); } catch (err) { /* ignore */ }
+  ctrlMode = w === 'mc' ? 'mc' : 'classic';
+  document.body.classList.toggle('mc-ctrl', ctrlMode === 'mc');
+  renderGameCards();
+  player.jumpY = 0;
+  player.velY = 0;
+  player.grounded = true;
+  if (w === 'mc') {
+    buildMcWorld();
+    if (state.mode !== 'first') setMode('first');
+    player.x = 0; player.z = 0; player.yaw = 0; player.pitch = 0.04;
+    player.ground = MC.baseY;
+    if (!quiet) { closeMenu(); toast('欢迎来到我的世界 ⛏ 点按使用 · 长按挖掘 · 拖动转视角'); }
+  } else {
+    player.x = 0; player.z = 0; player.yaw = 0; player.pitch = 0;
+    player.ground = groundAt(0, 0);
+    if (!quiet) { closeMenu(); toast('回到浮空岛'); }
+  }
+}
+
 // 准星射线选方块
 // 脚下的最高方块顶（用于落地和站在方块上）
 function blocksTopUnder(x, z, feet) {
@@ -3522,6 +3674,15 @@ function buildPlaceTarget() {
   const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   const gx = Math.round((player.x + fx * 1.15) / BLOCK) * BLOCK;
   const gz = Math.round((player.z + fz * 1.15) / BLOCK) * BLOCK;
+  if (state.world === 'mc') {
+    let topY = -Infinity;
+    for (const q of mcByKey.values()) {
+      if (!q.alive) continue;
+      if (Math.abs(q.x - gx) < BLOCK * 0.5 && Math.abs(q.z - gz) < BLOCK * 0.5) topY = Math.max(topY, q.y + BLOCK * 0.5);
+    }
+    if (topY === -Infinity) topY = MC.baseY;
+    return { x: gx, y: topY + BLOCK * 0.5, z: gz };
+  }
   const gy = Math.round((terrainY(gx, gz) + BLOCK * 0.5 + 0.02) / BLOCK) * BLOCK;
   return { x: gx, y: gy, z: gz };
 }
@@ -3536,7 +3697,7 @@ function tryPlace() {
   if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4) { toast('离边缘太近了'); return; }
   if (blockByKey(blockKey(pt.x, pt.y, pt.z))) { toast('这里已经有方块了'); return; }
   const below = blockByKey(blockKey(pt.x, pt.y - BLOCK, pt.z));
-  const onGround = Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
+  const onGround = state.world !== 'mc' && Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
   if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   invTake(cost, 1);
   swingAt = performance.now();
@@ -3679,6 +3840,7 @@ function mineSwing() {
 function breakBlock(b) {
   b.alive = false;
   b.respawnAt = performance.now() + 30000;
+  if (b.mc) mcDirty = true;
   sfx('break');
   spawnShards(b, 12);
   const m = BLOCK_MATS[b.mat];
@@ -3695,6 +3857,7 @@ function attackSwing() {
   const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   let hitAny = false;
   for (const pr of net.peers.values()) {
+    if (pr.w && pr.w !== state.world) continue;
     const dx = pr.x - player.x, dz = pr.z - player.z;
     const d = Math.hypot(dx, dz);
     if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) {
@@ -3729,7 +3892,8 @@ function hpBarUpdate() {
   pvpChip.hidden = !pvpActive;
 }
 function resBadgeUpdate() {
-  resBadge.hidden = !(inv.stone || inv.wood || inv.ore);
+  // 资源数量已由底部快捷栏显示，左上角小徽章不再需要（避免挡到时间按钮）
+  resBadge.hidden = true;
   resBadge.textContent = `⛏${inv.stone} · 🪵${inv.wood} · ✨${inv.ore}`;
 }
 toolChips.forEach((el) => el.addEventListener('click', () => setTool(el.dataset.tool)));
@@ -3753,7 +3917,7 @@ setInterval(() => {
   }
   const now = performance.now();
   for (const b of blocks) {
-    if (!b.alive && b.respawnAt && now > b.respawnAt) {
+    if (!b.alive && b.respawnAt && !b.mc && now > b.respawnAt) {
       b.alive = true;
       b.hp = BLOCK_MATS[b.mat].hp;
       b.dmg = 0;
@@ -3761,7 +3925,7 @@ setInterval(() => {
     }
   }
   targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null;
-  pvpActive = state.mode === 'first' && Math.hypot(player.x - ARENA.x, player.z - ARENA.z) < ARENA.r;
+  pvpActive = state.world === 'isle' && state.mode === 'first' && Math.hypot(player.x - ARENA.x, player.z - ARENA.z) < ARENA.r;
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   pvp.shake = Math.max(0, pvp.shake - 0.05);
   pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
@@ -3898,9 +4062,10 @@ async function boot() {
   applyProgress();
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
   try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
-  try { if ((await myStore.get('ctrlMode')) === 'mc') { ctrlMode = 'mc'; document.body.classList.add('mc-ctrl'); } } catch (err) { /* ignore */ }
+  try { if ((await myStore.get('world')) === 'mc') setWorld('mc', true); } catch (err) { /* ignore */ }
   renderSoundBtn();
   renderCtrlModeBtn();
+  renderGameCards();
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
@@ -4145,6 +4310,10 @@ function render(time) {
   gl.uniform1f(mainLoc.uTime, time);
 
   drawMesh(worldMesh, IDENTITY, {});
+  if (MC.built) {
+    if (mcDirty) mcRebuildMesh();
+    if (mcMesh) drawMesh(mcMesh, IDENTITY, {});
+  }
   drawMesh(glowMesh, IDENTITY, { emissive: cur.windowGlow });
   drawMesh(lanternLightMesh, IDENTITY, { emissive: lampOn ? 0.3 + 0.7 * cur.windowGlow : 0 });
 
@@ -4186,7 +4355,7 @@ function render(time) {
 
   // 矿洞方块与瞄准高亮
   for (const b of blocks) {
-    if (!b.alive) continue;
+    if (!b.alive || b.mc) continue;
     drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, b.mat === 'torch' ? BLOCK : BLOCK), b.mat === 'torch' ? { emissive: 0.9 } : {});
   }
   drawMesh(workbenchMesh, M4.model(WORKBENCH.x, terrainY(WORKBENCH.x, WORKBENCH.z), WORKBENCH.z, 0.6, 1), {});
@@ -4201,6 +4370,7 @@ function render(time) {
     lastGhostT = nowG;
     const k = 1 - Math.exp(-dtG * 10);
     for (const pr of net.peers.values()) {
+      if (pr.w && pr.w !== state.world) continue;
       pr.dx += (pr.x - pr.dx) * k;
       pr.dz += (pr.z - pr.dz) * k;
       let d = pr.yaw - pr.dyaw;
@@ -4599,8 +4769,10 @@ if (soundBtn) {
   });
 }
 {
-  const ctrlModeBtn = document.getElementById('ctrlModeBtn');
-  if (ctrlModeBtn) ctrlModeBtn.addEventListener('click', () => setCtrlMode(ctrlMode === 'mc' ? 'classic' : 'mc'));
+  const gi = document.getElementById('gameIsleBtn');
+  const gm = document.getElementById('gameMcBtn');
+  if (gi) gi.addEventListener('click', () => setWorld('isle'));
+  if (gm) gm.addEventListener('click', () => setWorld('mc'));
 }
 
 function genPlayerId() {
@@ -4611,7 +4783,7 @@ function collectSave() {
   const broken = [];
   const placed = [];
   for (const b of blocks) {
-    if (!b.key || b.mat === 'pillar') continue;
+    if (!b.key || b.mat === 'pillar' || b.mc) continue;
     if (b.dynamic) {
       if (b.alive) placed.push({ x: b.x, y: b.y, z: b.z, mat: b.mat });
     } else if (!b.alive) {
@@ -4620,6 +4792,7 @@ function collectSave() {
   }
   return {
     v: 1,
+    world: state.world,
     ts: Date.now(),
     name: profile.name || net.myName || '岛民',
     flowerCount,
@@ -4638,6 +4811,7 @@ function collectSave() {
 }
 
 function applySave(s) {
+  if ((s.world === 'mc' || s.world === 'isle') && state.world !== s.world) setWorld(s.world, true);
   // 花与成就进度
   const n = Math.max(0, flowerMeshes.length);
   for (let i = 0; i < progress.flowers.length; i++) progress.flowers[i] = Array.isArray(s.flowers) ? s.flowers[i] === true : false;
@@ -4674,7 +4848,7 @@ function applySave(s) {
   // 方块：清除上一份存档的动态方块，恢复基础方块状态
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
-    if (b.dynamic) {
+    if (b.dynamic && !b.mc) {
       blockIndexByKey.delete(b.key);
       blocks.splice(i, 1);
     }
@@ -4682,7 +4856,7 @@ function applySave(s) {
   blocks.forEach((b, i) => { b.idx = i; });
   const brokenSet = new Set(Array.isArray(s.broken) ? s.broken : []);
   for (const b of blocks) {
-    if (b.mat === 'pillar') continue;
+    if (b.mat === 'pillar' || b.mc) continue;
     const full = BLOCK_MATS[b.mat].hp;
     if (brokenSet.has(b.key)) {
       b.alive = false;
@@ -4948,6 +5122,9 @@ window.__isle = {
   openBag,
   closeBag,
   setCtrlMode,
+  setWorld,
+  get world() { return state.world; },
+  get mcInfo() { return { built: MC.built, half: MC.half, count: mcByKey.size, mesh: mcMesh ? mcMesh.count : 0 }; },
   get ctrlMode() { return ctrlMode; },
   mcTap,
   get bagOpen() { return !bagPanel.hidden; },

@@ -202,7 +202,7 @@ body.immersive .sheet {
   .stick { width: 100px; height: 100px; left: 14px; bottom: calc(56px + var(--s-bottom)); }
   .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
   .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(56px + var(--s-bottom)); font-size: 15px; }
-  .interact-btn { bottom: calc(92px + var(--s-bottom)); }
+  .interact-btn { bottom: calc(196px + var(--s-bottom)); }
   .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(196px + var(--s-bottom)); }
 }
 
@@ -274,7 +274,7 @@ body.immersive .sheet {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(172px + var(--s-bottom));
+  bottom: calc(240px + var(--s-bottom));
   appearance: none;
   -webkit-appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -1269,7 +1269,7 @@ body.landscape .reset-link { min-height: 42px; }
 body.landscape .stick { width: 100px; height: 100px; left: 14px; bottom: calc(56px + var(--s-bottom)); }
 body.landscape .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
 body.landscape .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(56px + var(--s-bottom)); font-size: 15px; }
-body.landscape .interact-btn { bottom: calc(92px + var(--s-bottom)); }
+body.landscape .interact-btn { bottom: calc(196px + var(--s-bottom)); }
 body.landscape .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(196px + var(--s-bottom)); }
 body.landscape .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(148px + var(--s-bottom)); gap: 6px; }
 body.landscape .tool-chip { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
@@ -1548,15 +1548,35 @@ body.landscape .bag-btn { width: 38px; height: 38px; font-size: 17px; }
 
 .menu-card { animation: menuIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
-/* ---------- MC 操作模式：隐藏攻击/使用按钮（点按画面=使用，长按=挖掘/攻击，拖动=转视角） ---------- */
-body.mc-ctrl .attack-btn,
-body.mc-ctrl .interact-btn { display: none !important; }
-body.mc-ctrl .hot-bar { pointer-events: auto; }
+/* ---------- 选择游戏卡片 ---------- */
+.game-row { display: flex; gap: 8px; }
+
+.game-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.game-card b { font-size: 14px; }
+.game-card i { font-style: normal; font-size: 11px; color: rgba(255, 255, 255, 0.62); }
+.game-card.on { background: #3f8fd6; border-color: #78bdf5; }
+.game-card.on i { color: rgba(255, 255, 255, 0.85); }
 
 /* ---------- MC 模式「放置」按钮（和 MC 一样拿着方块时出现） ---------- */
 .place-btn {
   position: absolute;
-  right: calc(18px + var(--s-right));
+  right: calc(102px + var(--s-right));
   bottom: calc(156px + var(--s-bottom));
   width: 72px;
   height: 72px;
@@ -1588,7 +1608,24 @@ body.mc-ctrl .hot-bar { pointer-events: auto; }
 .place-btn[hidden] { display: none; }
 
 @media (orientation: landscape) {
-  .place-btn { right: calc(14px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
+  .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
   .place-btn .atk-ico { font-size: 19px; }
 }
-body.landscape .place-btn { right: calc(14px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
+body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
+
+/* 标题下的作者署名 */
+.splash-author {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: rgba(255, 255, 255, 0.55);
+  margin-top: 2px;
+  animation: splashSub 1.2s ease 0.35s both;
+}
+
+.menu-author {
+  text-align: center;
+  font-size: 11.5px;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 2px;
+}
