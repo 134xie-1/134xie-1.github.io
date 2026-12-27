@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=32';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=32';
+import { mqttConnect, ntfyConnect } from './net.js?v=33';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=33';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3502,16 +3502,6 @@ function placeBlocks() {
   add(3, 0, 0, 'wood');
   add(-3, 1, 0, 'wood');
   add(-3, 0, 0, 'wood');
-  // 竞技场柱子（不可挖）
-  const pr = ARENA.r - 0.35;
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2;
-    const px = ARENA.x + Math.cos(a) * pr;
-    const pz = ARENA.z + Math.sin(a) * pr;
-    for (let ly = 0; ly < 4; ly++) {
-      pushBlock({ x: px, y: terrainY(px, pz) + BLOCK * 0.5 + 0.02 + ly * BLOCK, z: pz, mat: 'pillar', hp: -1, dmg: 0, alive: true, respawnAt: 0 });
-    }
-  }
 }
 placeBlocks();
 
@@ -3680,6 +3670,101 @@ function mcRebuildMesh() {
   mcMesh = uploadRaw(mesh);
   mcBuildMs = Math.round(performance.now() - t0);
 }
+/* ---------- 丧尸（夜晚出现；只会追打玩家，不破坏方块） ---------- */
+const zombies = [];
+const Z_MAX = 4;
+let zSpawnTimer = 3;
+const zombieMeshes = (() => {
+  const SKIN = hex('#6f9a4e');
+  const SKIN2 = hex('#587f3d');
+  const SHIRT = hex('#2e6b5e');
+  const PANTS = hex('#3a4a66');
+  const DARK = hex('#22331f');
+  const lg = miniBuilder(8101);
+  lg.box([-0.038, -0.21, -0.038], [0.038, 0, 0.038], PANTS);
+  lg.box([-0.045, -0.24, -0.03], [0.045, -0.19, 0.05], DARK);
+  const torso = miniBuilder(8102);
+  torso.box([-0.1, 0.25, -0.062], [0.1, 0.42, 0.062], SHIRT);
+  torso.box([-0.103, 0.25, -0.065], [0.103, 0.27, 0.065], DARK);
+  const arm = miniBuilder(8103);
+  arm.box([-0.03, -0.19, -0.03], [0.03, 0, 0.03], SHIRT);
+  arm.box([-0.032, -0.245, -0.032], [0.032, -0.185, 0.032], SKIN);
+  const head = miniBuilder(8104);
+  head.box([-0.075, 0.42, -0.07], [0.075, 0.56, 0.07], SKIN);
+  head.box([-0.078, 0.42, -0.073], [0.078, 0.44, 0.073], SKIN2);
+  head.box([-0.042, 0.49, 0.068], [-0.02, 0.512, 0.078], DARK);
+  head.box([0.02, 0.49, 0.068], [0.042, 0.512, 0.078], DARK);
+  head.box([-0.026, 0.448, 0.068], [0.026, 0.466, 0.078], DARK);
+  return { leg: uploadRaw(lg.done()), torso: uploadRaw(torso.done()), arm: uploadRaw(arm.done()), head: uploadRaw(head.done()) };
+})();
+function zombieGroundAt(x, z) {
+  if (state.world === 'mc') {
+    const ix = Math.round(x / BLOCK), iz = Math.round(z / BLOCK);
+    for (let iy = 14; iy >= 0; iy--) {
+      const b = mcBlockAt(ix, iy, iz);
+      if (b && b.alive && b.mat !== 'swampwater') return blockTopY(b);
+    }
+    return MC.baseY;
+  }
+  return terrainY(x, z);
+}
+function spawnZombie() {
+  if (zombies.length >= Z_MAX) return;
+  for (let tryI = 0; tryI < 8; tryI++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 3.5 + Math.random() * 5;
+    const x = player.x + Math.cos(a) * r;
+    const z = player.z + Math.sin(a) * r;
+    if (state.world === 'mc') {
+      if (Math.abs(x) > MC.half - 0.4 || Math.abs(z) > MC.half - 0.4) continue;
+    } else {
+      if (Math.hypot(x, z) > ISLE_R - 0.7) continue;
+      if (Math.abs(x) < 0.95 && Math.abs(z) < 0.8) continue; // 别刷在小屋里
+      if (waterDepthAt(x, z) > 0.15) continue;
+    }
+    zombies.push({ x, z, y: zombieGroundAt(x, z), yaw: 0, hp: 20, atkCd: 0.8, hurt: 0, anim: 0, mv: false });
+    return;
+  }
+}
+function clearZombies() { zombies.length = 0; }
+function zombieTick(dt) {
+  if (timeIndex !== 3) {
+    if (zombies.length) clearZombies();
+    zSpawnTimer = 2.5;
+    return;
+  }
+  zSpawnTimer -= dt;
+  if (zSpawnTimer <= 0) { zSpawnTimer = 5 + Math.random() * 5; spawnZombie(); }
+  for (const zb of zombies) {
+    zb.hurt = Math.max(0, zb.hurt - dt);
+    zb.atkCd = Math.max(0, zb.atkCd - dt);
+    const dx = player.x - zb.x, dz = player.z - zb.z;
+    const d = Math.hypot(dx, dz) || 0.001;
+    zb.yaw = Math.atan2(dx, -dz);
+    if (d > 0.5) {
+      const sp = 0.55;
+      zb.x += (dx / d) * sp * dt;
+      zb.z += (dz / d) * sp * dt;
+      if (state.world === 'mc') {
+        zb.x = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, zb.x));
+        zb.z = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, zb.z));
+      } else {
+        const rr = Math.hypot(zb.x, zb.z);
+        if (rr > ISLE_R - 0.45) { zb.x *= (ISLE_R - 0.45) / rr; zb.z *= (ISLE_R - 0.45) / rr; }
+      }
+      zb.mv = true;
+      zb.anim += dt * 7;
+    } else {
+      zb.mv = false;
+    }
+    zb.y = zombieGroundAt(zb.x, zb.z);
+    if (d < 0.62 && zb.atkCd <= 0) {
+      zb.atkCd = 1.0;
+      if (state.mode === 'first' && !sleepAnim) pvpTakeHit(8, '丧尸');
+    }
+  }
+}
+
 let menuWorld = 'isle'; // 主界面里选中的游戏（点存档「开始」后才真正进入）
 function renderGameCards() {
   const a = document.getElementById('gameIsleBtn');
@@ -4108,6 +4193,24 @@ function attackSwing() {
       if (net.status === 'on') netSend({ t: 'hit', target: pr.id, dmg, from: net.myName });
     }
   }
+  // 打丧尸
+  for (let zi = zombies.length - 1; zi >= 0; zi--) {
+    const zb = zombies[zi];
+    const dx = zb.x - player.x, dz = zb.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) {
+      hitAny = true;
+      zb.hp -= dmg;
+      zb.hurt = 0.25;
+      zb.x += (dx / Math.max(d, 0.01)) * 0.22;
+      zb.z += (dz / Math.max(d, 0.01)) * 0.22;
+      if (zb.hp <= 0) {
+        spawnShards({ x: zb.x, y: zb.y + 0.3, z: zb.z, mat: 'moss' }, 10);
+        zombies.splice(zi, 1);
+        toast('击倒了一只丧尸 🧟');
+      }
+    }
+  }
   swingAt = performance.now();
   sfx(hitAny ? 'smack' : 'swing');
   if (hitAny) pvp.shake = 0.18;
@@ -4130,9 +4233,10 @@ function pvpTakeHit(dmg, from) {
   }
 }
 function hpBarUpdate() {
+  // 全局 PVP：只显示血条，不再显示 PVP 区提示
   hpWrap.hidden = !(pvpActive || pvp.hp < 100);
   hpFill.style.width = Math.max(0, Math.min(100, pvp.hp)) + '%';
-  pvpChip.hidden = !pvpActive;
+  pvpChip.hidden = true;
 }
 function resBadgeUpdate() {
   // 资源数量已由底部快捷栏显示，左上角小徽章不再需要（避免挡到时间按钮）
@@ -4168,7 +4272,7 @@ setInterval(() => {
     }
   }
   targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null;
-  pvpActive = state.world === 'isle' && state.mode === 'first' && Math.hypot(player.x - ARENA.x, player.z - ARENA.z) < ARENA.r;
+  pvpActive = state.mode === 'first';
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   pvp.shake = Math.max(0, pvp.shake - 0.05);
   pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
@@ -4638,6 +4742,22 @@ function render(time) {
     }
   }
 
+  // 丧尸
+  for (const zb of zombies) {
+    const em = zb.hurt > 0 ? { emissive: 0.45 } : {};
+    const base = M4.model(zb.x, zb.y, zb.z, Math.PI - zb.yaw, 1);
+    const sw = zb.mv ? Math.sin(zb.anim) * 0.55 : 0;
+    for (const side of [-1, 1]) {
+      const s = side === 1 ? sw : -sw;
+      drawMesh(zombieMeshes.leg, M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(s))), em);
+    }
+    for (const side of [-1, 1]) {
+      drawMesh(zombieMeshes.arm, M4.multiply(base, M4.multiply(M4.translate(side * 0.135, 0.40, 0.05), M4.rotX(-1.35))), em);
+    }
+    drawMesh(zombieMeshes.torso, base, em);
+    drawMesh(zombieMeshes.head, base, em);
+  }
+
   // 第一人称：屏幕下方伸出的一双手臂（走路时随步伐轻摆），右手拿工具
   let handTip = null;
   handDbg = null;
@@ -4951,7 +5071,7 @@ function advance(dt) {
 
   for (const c of clouds) c.angle += dt * c.speed;
   sat.angle += dt * sat.speed;
-
+  zombieTick(dt);
 }
 
 function frame(now) {
@@ -5406,6 +5526,10 @@ window.__isle = {
   setCtrlMode,
   setWorld,
   get world() { return state.world; },
+  get zombieCount() { return zombies.length; },
+  spawnZombie,
+  clearZombies,
+  zombieTick,
   get orbitDbg() { return orbitDbg; },
   get mcInfo() { return { built: MC.built, half: MC.half, count: mcByKey.size, mesh: mcMesh ? mcMesh.count : 0, buildMs: mcBuildMs }; },
   mcAt: (x, y, z) => {
