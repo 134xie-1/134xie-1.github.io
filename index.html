@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=48">
+  <link rel="stylesheet" href="./style.css?v=49">
 </head>
 <body>
   <div id="app">
@@ -25,6 +25,7 @@
         <button id="gyroBtn" class="mode-btn" type="button" aria-label="陀螺仪视角">陀螺</button>
         <button id="landBtn" class="mode-btn" type="button" aria-label="横屏模式">横屏</button>
         <button id="fsBtn" class="mode-btn" type="button" aria-label="全屏">全屏</button>
+        <button id="phoneBtn" class="mode-btn" type="button" aria-label="手机">📱</button>
         <button id="menuBtn" class="mode-btn" type="button" aria-label="主界面">🏠</button>
       </div>
     </div>
@@ -146,7 +147,7 @@
       <div class="splash-author">作者 134xie</div>
       <div class="splash-sub">采花 · 挖矿 · 建造 · 联机</div>
       <div class="splash-load"><i></i></div>
-      <div id="splashVersion" class="splash-version">版本 v48</div>
+      <div id="splashVersion" class="splash-version">版本 v49</div>
     </div>
 
     <div id="menu" class="menu-overlay" hidden>
@@ -185,24 +186,64 @@
         </div>
 
         <button id="menuCloseBtn" class="menu-btn wide" type="button">进入小岛</button>
-        <div id="menuVersion" class="menu-version">版本 v48</div>
+        <div id="menuVersion" class="menu-version">版本 v49</div>
       </div>
     </div>
 
     <div id="pcPage" class="pc-page" hidden>
-      <div class="pc-window">
-        <div class="pc-bar">
-          <span class="pc-dots">● ● ●</span>
-          <span class="pc-url">🔒 我的世界 · 桌面</span>
-          <button id="pcPageClose" class="pc-close" type="button" aria-label="关闭电脑页面">✕</button>
+      <div class="pc-desktop" id="pcDesktop">
+        <div class="pc-menubar">
+          <span class="pc-brand">⚡ 奇线 OS</span>
+          <span class="pc-spec">RTX 5090 · 奇线电竞键鼠</span>
+          <span id="pcClock" class="pc-clock">--:--</span>
+          <button id="pcPageClose" class="pc-close" type="button" aria-label="关闭电脑">✕</button>
         </div>
-        <button id="pcEnterBtn" class="pc-enter" type="button">
-          <span class="pc-sub">MINECRAFT · 方块世界</span>
-          <span class="pc-blocks"><i style="background:#6fcf5a"></i><i style="background:#8f887e"></i><i style="background:#6d4c34"></i><i style="background:#6fc6e8"></i></span>
-          <span class="pc-logo">我的世界</span>
-          <span class="pc-play">▶ 点击进入我的世界</span>
-          <span class="pc-tip">进入后全屏放大 · 顶部有「退出」可回到浮空岛</span>
-        </button>
+        <div class="pc-screen">
+          <div id="pcHome" class="pc-home">
+            <div class="pc-wall-title">浮空岛 · 云端桌面</div>
+            <div id="pcIcons" class="pc-icon-grid"></div>
+          </div>
+          <div id="pcAppView" class="pc-app-view" hidden>
+            <div class="pc-app-bar">
+              <button id="pcAppBack" class="pc-back" type="button">← 返回桌面</button>
+              <span id="pcAppTitle" class="pc-app-title"></span>
+              <span id="pcAppMeta" class="pc-app-meta"></span>
+            </div>
+            <div id="pcAppBody" class="pc-app-body"></div>
+          </div>
+        </div>
+        <div class="pc-taskbar">
+          <span class="pc-start">▣ 开始</span>
+          <span id="pcTaskLabel" class="pc-task-label">桌面</span>
+          <span id="pcClock2" class="pc-clock">--:--</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="phonePage" class="phone-page" hidden>
+      <div class="phone-frame">
+        <div class="phone-top">
+          <span id="phoneClock">--:--</span>
+          <span class="phone-notch"></span>
+          <span>5G ▮▮▮</span>
+        </div>
+        <div class="phone-screen">
+          <div id="phoneHome" class="phone-home">
+            <div class="phone-wall-title">奇线手机</div>
+            <div class="phone-clock-big" id="phoneClockBig">--:--</div>
+            <div id="phoneIcons" class="phone-icon-grid"></div>
+          </div>
+          <div id="phoneAppView" class="phone-app-view" hidden>
+            <div class="phone-app-bar">
+              <button id="phoneAppBack" class="pc-back" type="button">← 桌面</button>
+              <span id="phoneAppTitle" class="phone-app-title"></span>
+            </div>
+            <div id="phoneAppBody" class="phone-app-body"></div>
+          </div>
+        </div>
+        <div class="phone-bottom">
+          <button id="phoneClose" class="phone-close" type="button">✕ 收起手机</button>
+        </div>
       </div>
     </div>
 
@@ -341,6 +382,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=48"></script>
+  <script type="module" src="./main.js?v=49"></script>
 </body>
 </html>
