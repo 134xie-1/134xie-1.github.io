@@ -1,6 +1,6 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js';
+import { mqttConnect, ntfyConnect } from './net.js?v=11';
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
