@@ -1802,3 +1802,10 @@ body.landscape .stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 10px; }
 body.landscape .net-panel { padding: 6px; }
 body.landscape .craft-item { padding: 7px 10px; }
 body.landscape .net-card { padding: 12px; gap: 8px; max-height: 100%; }
+
+/* ---------- 开发者模式按钮 ---------- */
+.mini-btn.creative-btn { top: calc(174px + var(--s-top)); }
+.mini-btn.creative-bag-btn { top: calc(230px + var(--s-top)); }
+.mini-btn[hidden] { display: none; }
+.mini-btn.creative-btn.on { background: rgba(255, 214, 102, 0.55); }
+.menu-sound-row { flex-wrap: wrap; gap: 6px; }
