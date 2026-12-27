@@ -122,6 +122,8 @@ export function sfx(name) {
     case 'jump': tone({ freq: 280, freq2: 520, type: 'triangle', dur: 0.12, gain: 0.14 }); break;
     case 'land': noise({ dur: 0.1, gain: 0.2, filterFreq: 240 }); break;
     case 'splash': noise({ dur: 0.3, gain: 0.22, filterFreq: 900, filterType: 'bandpass', q: 0.7, sweepTo: 220 }); break;
+    case 'scooterOn': tone({ freq: 330, freq2: 720, type: 'triangle', dur: 0.2, gain: 0.12 }); tone({ freq: 980, dur: 0.08, gain: 0.07, delay: 0.16 }); break;
+    case 'scooterOff': tone({ freq: 660, freq2: 220, type: 'triangle', dur: 0.18, gain: 0.1 }); break;
     // 界面
     case 'click': tone({ freq: 700, type: 'triangle', dur: 0.045, gain: 0.09 }); break;
     case 'err': tone({ freq: 200, type: 'square', dur: 0.12, gain: 0.1 }); break;
