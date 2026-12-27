@@ -1010,3 +1010,93 @@ body.immersive .sheet {
   .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(120px + var(--s-bottom)); }
   .tool-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
 }
+
+/* ---------- 放置方块 / 合成 ---------- */
+.block-bar {
+  position: absolute;
+  right: calc(22px + var(--s-right));
+  bottom: calc(150px + var(--s-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.block-chip {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(8, 14, 26, 0.42);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: 22px;
+  cursor: pointer;
+  touch-action: none;
+  position: relative;
+  transition: transform 0.12s ease;
+}
+
+.block-chip.on {
+  background: rgba(255, 255, 255, 0.94);
+  transform: scale(1.06);
+}
+
+.block-chip .block-count {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #12223c;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 8px;
+  padding: 0 4px;
+}
+
+.block-chip.on .block-count { background: rgba(18, 34, 60, 0.12); color: #12223c; }
+
+.block-bar[hidden] { display: none; }
+
+.craft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.craft-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  padding: 10px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.craft-item.off { opacity: 0.45; }
+
+.craft-item:active { transform: scale(0.98); }
+
+.craft-icon { font-size: 24px; }
+
+.craft-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.craft-body b { font-size: 14.5px; }
+
+.craft-body i { font-size: 12px; font-style: normal; color: rgba(255, 255, 255, 0.66); }
+
+.craft-body small { font-size: 12px; color: #ffd98a; }
+
+@media (orientation: landscape) {
+  .block-bar { right: calc(14px + var(--s-right)); bottom: calc(110px + var(--s-bottom)); }
+  .block-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+}

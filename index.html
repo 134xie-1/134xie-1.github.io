@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=12">
+  <link rel="stylesheet" href="./style.css?v=13">
 </head>
 <body>
   <div id="app">
@@ -50,6 +50,15 @@
         <button class="tool-chip on" data-tool="hand" type="button" aria-label="空手">🖐</button>
         <button class="tool-chip" data-tool="pick" type="button" aria-label="镐子">⛏</button>
         <button class="tool-chip" data-tool="axe" type="button" aria-label="斧头">🪓</button>
+        <button class="tool-chip" data-tool="sword" id="swordChip" type="button" aria-label="木剑" hidden>🗡</button>
+        <button class="tool-chip" data-tool="build" type="button" aria-label="放置方块">🧱</button>
+      </div>
+      <div id="blockBar" class="block-bar" hidden>
+        <button class="block-chip on" data-mat="stone" type="button">🪨<span class="block-count">0</span></button>
+        <button class="block-chip" data-mat="wood" type="button">🪵<span class="block-count">0</span></button>
+        <button class="block-chip" data-mat="moss" type="button">🌿<span class="block-count">0</span></button>
+        <button class="block-chip" data-mat="plank" type="button">🟤<span class="block-count">0</span></button>
+        <button class="block-chip" data-mat="torch" type="button">🔥<span class="block-count">0</span></button>
       </div>
       <button id="jumpBtn" class="jump-btn" type="button" aria-label="跳跃">跳</button>
       <button id="netBtn" class="mini-btn" type="button" aria-label="联机">联</button>
@@ -103,6 +112,15 @@
       <p>这台设备暂时无法启动 WebGL 渲染。</p>
     </div>
 
+    <div id="craftPanel" class="net-panel" hidden>
+      <div class="net-card">
+        <button id="craftCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
+        <div class="net-title">🛠 工作台 · 合成</div>
+        <div id="craftList" class="craft-list"></div>
+        <div class="net-tip">矿石在矿堆中间层，用镐子挖；木料用斧头砍树墩。</div>
+      </div>
+    </div>
+
     <div id="netPanel" class="net-panel" hidden>
       <div class="net-card">
         <button id="netCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
@@ -129,6 +147,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=12"></script>
+  <script type="module" src="./main.js?v=13"></script>
 </body>
 </html>
