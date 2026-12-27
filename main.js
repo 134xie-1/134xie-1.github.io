@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=41';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=41';
+import { mqttConnect, ntfyConnect } from './net.js?v=42';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=42';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3607,6 +3607,8 @@ const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
 let satiety = 100;
 let hungerCallN = 0; // 饥饿值下降时肚子叫的次数（调试用）
 let starveT = 0;
+let healT = 0;
+let healCallN = 0; // 饱食度满时回血的次数（调试用）
 
 // 通用小网格构建器（法线背离 ref 点）
 function miniBuilder(seed) {
@@ -4667,17 +4669,34 @@ setInterval(() => {
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   atkCd = Math.min(1, atkCd + 0.05 / ATK_CD_TIME);
   atkCdUpdate();
-  // 饱食度极缓慢下降（消耗速度降低 30 倍，约 2 小时从满到空），空了就慢慢掉血
+  // 饱食度极缓慢下降（消耗速度降低 30 倍，约 2 小时从满到空）
+  // 满格（≥99）时每 10 秒回一颗心（10 血）；被清空（0）时每分钟掉一颗心（10 血）作为代价
   if (state.mode === 'first' && !sleepAnim) {
     const satietyBefore = Math.floor(satiety + 0.000001);
     satiety = Math.max(0, satiety - 0.05 / 75);
     // 每消耗 1 点饥饿值：肚子咕噜一声
     if (Math.floor(satiety + 0.000001) < satietyBefore) { sfx('hungry'); hungerCallN++; }
     if (satiety <= 0) {
+      healT = 0;
       starveT += 0.05;
-      if (starveT >= 3) { starveT = 0; pvpTakeHit(2, '饥饿'); }
+      if (starveT >= 60) { starveT = 0; pvpTakeHit(10, '饥饿'); }
+    } else if (satiety >= 99) {
+      starveT = 0;
+      if (pvp.hp < 100) {
+        healT += 0.05;
+        if (healT >= 10) {
+          healT = 0;
+          pvp.hp = Math.min(100, pvp.hp + 10);
+          statsUpdate();
+          sfx('heal');
+          healCallN++;
+        }
+      } else {
+        healT = 0;
+      }
     } else {
       starveT = 0;
+      healT = 0;
     }
   }
   statsUpdate();
@@ -6050,6 +6069,7 @@ function applySave(s) {
   pickUpgraded = !!s.pickUpgraded;
   satiety = typeof s.satiety === 'number' ? Math.max(0, Math.min(100, s.satiety)) : 100;
   starveT = 0;
+  healT = 0;
   statsUpdate();
   swordChip.hidden = !swordCrafted;
   if (curTool === 'sword' && !swordCrafted) setTool('hand');
@@ -6369,6 +6389,7 @@ window.__isle = {
   get atkCd() { return atkCd; },
   get satiety() { return satiety; },
   get hungerCallN() { return hungerCallN; },
+  get healCallN() { return healCallN; },
   get settings() { return { ...settings }; },
   applySettings,
   get fpsValue() { return fpsValue; },
