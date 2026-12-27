@@ -1253,3 +1253,30 @@ body.immersive .sheet {
 .slot-btn.primary { background: #3f8fd6; border-color: #3f8fd6; }
 .slot-btn.danger { background: rgba(190, 60, 60, 0.35); border-color: rgba(255, 120, 120, 0.4); }
 .slot-btn:active { transform: scale(0.97); }
+
+/* 全屏沉浸里的横竖屏切换按钮 */
+.land-fs-btn { right: calc(62px + var(--s-right)); }
+
+/* 手动横屏（CSS 旋转）时套用同一套横屏排版，避免“比例/大小不对” */
+body.landscape .topbar { top: 6px; }
+body.landscape .chip { min-height: 40px; min-width: 42px; padding: 0 6px; font-size: 12px; }
+body.landscape .mode-btn { min-height: 42px; min-width: 44px; padding: 0 6px; font-size: 12px; }
+body.landscape .hint { top: 6px; font-size: 12px; }
+body.landscape .toast { top: 62px; }
+body.landscape .sheet-card { max-width: 520px; padding: 14px 16px 12px; }
+body.landscape .journal-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.landscape .reset-link { min-height: 42px; }
+body.landscape .stick { width: 100px; height: 100px; left: 14px; bottom: calc(14px + var(--s-bottom)); }
+body.landscape .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+body.landscape .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(18px + var(--s-bottom)); font-size: 15px; }
+body.landscape .interact-btn { bottom: calc(92px + var(--s-bottom)); }
+body.landscape .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(104px + var(--s-bottom)); }
+body.landscape .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(120px + var(--s-bottom)); }
+body.landscape .tool-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+body.landscape .block-bar { right: calc(14px + var(--s-right)); bottom: calc(110px + var(--s-bottom)); }
+body.landscape .block-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+
+/* #app 在手动横屏时用旋转后的舞台尺寸；给不支持 dvh/dvw 的环境兜底 */
+@supports not (height: 100dvh) {
+  body.landscape #app { width: 100vh; height: 100vw; }
+}

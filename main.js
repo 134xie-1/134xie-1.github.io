@@ -1,6 +1,6 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=14';
+import { mqttConnect, ntfyConnect } from './net.js?v=15';
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
@@ -41,23 +41,45 @@ window.addEventListener('wheel', (e) => {
   if (e.ctrlKey) e.preventDefault();
 }, { passive: false });
 
-// ---------- 手动横屏（CSS 旋转舞台铺满屏幕） ----------
-let landscapeOn = false;
+// ---------- 手动横屏 / 竖屏（CSS 旋转舞台铺满屏幕） ----------
+let landscapeOn = false; // 逻辑方向：true = 横屏显示
+function physicalLandscape() {
+  return window.innerWidth > window.innerHeight;
+}
+function landscapeRotated() {
+  // 只有逻辑方向和物理方向不一致时才需要 CSS 旋转，避免重复旋转
+  return landscapeOn !== physicalLandscape();
+}
 function fixPoint(e) {
-  if (!landscapeOn) return { x: e.clientX, y: e.clientY };
+  if (!landscapeRotated()) return { x: e.clientX, y: e.clientY };
   // 屏幕坐标 → 旋转后的舞台内坐标
   return { x: e.clientY, y: window.innerWidth - e.clientX };
 }
 function setLandscape(on) {
   landscapeOn = on;
-  document.body.classList.toggle('landscape', on);
   landBtn.classList.toggle('on', on);
   landBtn.textContent = on ? '竖屏' : '横屏';
+  landBtn.setAttribute('aria-label', on ? '切回竖屏' : '切换横屏');
+  const lb2 = document.getElementById('landBtn2');
+  if (lb2) lb2.textContent = on ? '竖' : '横';
+  const rot = landscapeRotated();
+  document.body.classList.toggle('landscape', rot);
   resizePending = true;
+  try { resize(); } catch (err) { /* resize 还没就绪时交给下一帧 */ }
   hideHint();
-  toast(on ? '已切换横屏' : '已切回竖屏');
+  toast(on ? '已切换横屏 · 把手机横过来看' : '已切回竖屏');
+}
+function applyLandscapeClass() {
+  const rot = landscapeRotated();
+  if (document.body.classList.contains('landscape') !== rot) {
+    document.body.classList.toggle('landscape', rot);
+    resizePending = true;
+    try { resize(); } catch (err) { /* ignore */ }
+  }
 }
 landBtn.addEventListener('click', () => setLandscape(!landscapeOn));
+window.addEventListener('resize', () => { applyLandscapeClass(); });
+window.addEventListener('orientationchange', () => { setTimeout(applyLandscapeClass, 150); });
 const exploreSummary = document.getElementById('exploreSummary');
 const journalBtn = document.getElementById('journalBtn');
 const journalEl = document.getElementById('journal');
@@ -1986,6 +2008,8 @@ function setImmersive(on) {
   immersive = on;
   document.body.classList.toggle('immersive', on);
   exitBtn.hidden = !on;
+  const lb2 = document.getElementById('landBtn2');
+  if (lb2) lb2.hidden = !on;
   fsBtn.textContent = on ? '退出' : '全屏';
 }
 fsBtn.addEventListener('click', () => {
@@ -2010,6 +2034,10 @@ exitBtn.addEventListener('pointerdown', (e) => {
     document.exitFullscreen().catch(() => {});
   }
 });
+{
+  const lb2 = document.getElementById('landBtn2');
+  if (lb2) lb2.addEventListener('click', () => setLandscape(!landscapeOn));
+}
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) setImmersive(false);
 });
@@ -4308,6 +4336,8 @@ window.__isle = {
   attackSwing,
   breakBlock: (i) => breakBlock(blocks[i]),
   pvpTakeHit,
+  setLandscape,
+  get landscape() { return { on: landscapeOn, rotated: landscapeRotated() }; },
   craftDo,
   tryPlace,
   openMenu,
