@@ -1,6 +1,6 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=13';
+import { mqttConnect, ntfyConnect } from './net.js?v=14';
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
@@ -1893,7 +1893,11 @@ function blocked(x, z) {
     const b = blocks[i];
     if (!b.alive || b.mat === 'torch') continue;
     const h = BLOCK * 0.5 + PLAYER_R;
-    if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) return true;
+    if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) {
+      const top = b.y + BLOCK * 0.5;
+      const bot = b.y - BLOCK * 0.5;
+      if (top > player.ground + 0.06 && bot < player.ground + 0.48) return true;
+    }
   }
   for (let i = 0; i < COLLIDERS.length; i++) {
     const c = COLLIDERS[i];
@@ -2603,7 +2607,7 @@ function netHandleMessage(topic, payload) {
   } else if (msg.t === 'place') {
     if (!msg.mat || !BLOCK_MATS[msg.mat]) return;
     if (blockByKey(blockKey(msg.x, msg.y, msg.z))) return;
-    pushBlock({ x: msg.x, y: msg.y, z: msg.z, mat: msg.mat, hp: BLOCK_MATS[msg.mat].hp, dmg: 0, alive: true, respawnAt: 0 });
+    pushBlock({ x: msg.x, y: msg.y, z: msg.z, mat: msg.mat, hp: BLOCK_MATS[msg.mat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
   } else if (msg.t === 'hit') {
     if (msg.target === net.clientId) pvpTakeHit(msg.dmg, msg.from);
   } else if (msg.t === 'die') {
@@ -2805,7 +2809,7 @@ window.addEventListener('beforeunload', () => {
 
 /* ---------- 矿洞、工具与 PVP ---------- */
 
-const BLOCK = 0.42;
+const BLOCK = 0.28;
 const BLOCK_MATS = {
   stone: { color: '#8f887e', hp: 3, tool: 'pick', drop: 'stone', label: '石块', place: true },
   wood: { color: '#8a5f3d', hp: 3, tool: 'axe', drop: 'wood', label: '木料', place: true },
@@ -2876,9 +2880,9 @@ function makeCubeColored(colorHex, halfHeight = false) {
 }
 function makeTorchMesh() {
   const b = miniBuilder(3901);
-  b.box([-0.03, -0.5, -0.03], [0.03, 0.08, 0.03], hex('#6b4a31'));
-  b.box([-0.09, 0.08, -0.09], [0.09, 0.24, 0.09], hex('#ffb85e'));
-  b.box([-0.05, 0.24, -0.05], [0.05, 0.34, 0.05], hex('#ff8a2a'));
+  b.box([-0.018, -0.5, -0.018], [0.018, -0.12, 0.018], hex('#6b4a31'));
+  b.box([-0.045, -0.12, -0.045], [0.045, -0.02, 0.045], hex('#ffb85e'));
+  b.box([-0.028, -0.02, -0.028], [0.028, 0.06, 0.028], hex('#ff8a2a'));
   return b.done();
 }
 const matMeshes = {};
@@ -2895,9 +2899,10 @@ const blockIndexByKey = new Map();
 function blockByKey(key) {
   return blockIndexByKey.get(key) || null;
 }
-function pushBlock(b) {
+function pushBlock(b, dynamic) {
   b.key = blockKey(b.x, b.y, b.z);
   b.idx = blocks.length;
+  b.dynamic = !!dynamic;
   blockIndexByKey.set(b.key, b);
   blocks.push(b);
 }
@@ -2953,6 +2958,31 @@ function placeBlocks() {
 placeBlocks();
 
 // 准星射线选方块
+// 脚下的最高方块顶（用于落地和站在方块上）
+function blocksTopUnder(x, z, feet) {
+  let top = -Infinity;
+  for (const b of blocks) {
+    if (!b.alive || b.mat === 'torch') continue;
+    if (Math.abs(x - b.x) < BLOCK * 0.5 - 0.03 && Math.abs(z - b.z) < BLOCK * 0.5 - 0.03) {
+      const t = b.y + BLOCK * 0.5;
+      const bot = b.y - BLOCK * 0.5;
+      if (feet < t + 0.4 && feet + 0.5 > bot + 0.06) top = Math.max(top, t);
+    }
+  }
+  return top;
+}
+// 头顶撞到的方块底（起跳碰头）
+function blockBottomAbove(x, z, head) {
+  let bot = Infinity;
+  for (const b of blocks) {
+    if (!b.alive || b.mat === 'torch') continue;
+    if (Math.abs(x - b.x) < BLOCK * 0.5 - 0.03 && Math.abs(z - b.z) < BLOCK * 0.5 - 0.03) {
+      const bb = b.y - BLOCK * 0.5;
+      if (bb < head + 0.02 && bb > head - 0.5) bot = Math.min(bot, bb);
+    }
+  }
+  return bot;
+}
 function rayTargetBlock() {
   const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
   const d = [Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp];
@@ -3015,7 +3045,7 @@ function tryPlace() {
   const onGround = Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
   if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   inv[cost]--;
-  pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 });
+  pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
   resBadgeUpdate();
   blockBarUpdate();
@@ -3362,8 +3392,11 @@ resize();
 async function boot() {
   try { await loadProgress(); } catch (err) { /* 用默认进度打开 */ }
   applyProgress();
+  try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
+  renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
+  openMenu();
 }
 boot();
 
@@ -3423,16 +3456,46 @@ function updatePlayer(dt) {
     if (moving) player.walkPhase += dt * 7.5 * Math.min(1, mag);
   }
   player.moving = moving;
+
+  // 垂直：地形 + 方块顶（缩小后的方块可以直接跳上去）
+  const terrainG = groundAt(player.x, player.z);
+  const feetNow = player.ground + player.jumpY;
+  const topUnder = blocksTopUnder(player.x, player.z, feetNow);
+  const support = Math.max(terrainG, topUnder);
+  if (player.grounded) {
+    const prev = player.ground;
+    if (prev - support > 0.06) {
+      // 走出方块/台阶边缘，开始下落
+      player.ground = support;
+      player.grounded = false;
+      player.jumpY = prev - support;
+      player.velY = 0;
+    } else {
+      player.ground = Math.max(prev, support);
+    }
+  }
   if (!player.grounded) {
     player.velY -= (player.swimming ? 5.0 : 7.5) * dt;
     player.jumpY += player.velY * dt;
-    if (player.jumpY <= 0) {
+    const feet = player.ground + player.jumpY;
+    const head = feet + 0.5;
+    // 头顶撞到方块底：碰头停住
+    const botAbove = blockBottomAbove(player.x, player.z, head);
+    if (botAbove < Infinity) {
+      const clampJ = botAbove - 0.5 - player.ground;
+      if (clampJ < player.jumpY) {
+        player.jumpY = Math.max(0, clampJ);
+        player.velY = Math.min(0, player.velY);
+      }
+    }
+    // 下落落到支撑面上
+    if (player.velY <= 0 && feet <= support && feet > support - 0.55) {
+      player.ground = support;
       player.jumpY = 0;
       player.velY = 0;
       player.grounded = true;
     }
   }
-  player.ground = groundAt(player.x, player.z);
 }
 
 /* ---------- rendering ---------- */
@@ -3774,7 +3837,7 @@ function render(time) {
 
   // 挖矿碎块
   for (const s of shards) {
-    drawMesh(matMeshes[s.mat], M4.model(s.pos[0], s.pos[1], s.pos[2], s.rot, 0.2 * Math.min(1, s.life / 0.5)), { alpha: Math.min(1, s.life / 0.25) });
+    drawMesh(matMeshes[s.mat], M4.model(s.pos[0], s.pos[1], s.pos[2], s.rot, BLOCK * 0.6 * Math.min(1, s.life / 0.5)), { alpha: Math.min(1, s.life / 0.25) });
   }
 
   // 篝火的烟（点燃时）
@@ -3905,6 +3968,270 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+/* ---------- 主界面 · 用户绑定 · 存档槽 ---------- */
+const myStore = {
+  async get(key) {
+    if (store) { try { return await store.get(key); } catch (err) { return null; } }
+    try { const s = localStorage.getItem('float-isle:' + key); return s ? JSON.parse(s) : null; } catch (err) { return null; }
+  },
+  async set(key, value) {
+    if (store) { try { return await store.set(key, value); } catch (err) { return undefined; } }
+    try { localStorage.setItem('float-isle:' + key, JSON.stringify(value)); } catch (err) { /* ignore */ }
+  },
+  async remove(key) {
+    if (store) { try { return await store.remove(key); } catch (err) { return undefined; } }
+    try { localStorage.removeItem('float-isle:' + key); } catch (err) { /* ignore */ }
+  },
+};
+
+const SLOT_COUNT = 3;
+const slotKey = (i) => 'save' + (i + 1);
+let profile = { name: '', id: '', bound: false };
+let activeSlot = -1;
+
+const menuEl = document.getElementById('menu');
+const nameInput = document.getElementById('nameInput');
+const bindBtn = document.getElementById('bindBtn');
+const bindInfo = document.getElementById('bindInfo');
+const slotListEl = document.getElementById('slotList');
+const menuCloseBtn = document.getElementById('menuCloseBtn');
+const menuBtn = document.getElementById('menuBtn');
+
+function genPlayerId() {
+  return 'p' + Math.random().toString(36).slice(2, 10);
+}
+
+function collectSave() {
+  const broken = [];
+  const placed = [];
+  for (const b of blocks) {
+    if (!b.key || b.mat === 'pillar') continue;
+    if (b.dynamic) {
+      if (b.alive) placed.push({ x: b.x, y: b.y, z: b.z, mat: b.mat });
+    } else if (!b.alive) {
+      broken.push(b.key);
+    }
+  }
+  return {
+    v: 1,
+    ts: Date.now(),
+    name: profile.name || net.myName || '岛民',
+    flowerCount,
+    flowers: progress.flowers.slice(),
+    done: { ...progress.done },
+    time: progress.time,
+    lampOn: progress.lampOn,
+    fireOn: progress.fireOn,
+    inv: { ...inv },
+    swordCrafted,
+    pickUpgraded,
+    player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch },
+    broken,
+    placed,
+  };
+}
+
+function applySave(s) {
+  // 花与成就进度
+  const n = Math.max(0, flowerMeshes.length);
+  for (let i = 0; i < progress.flowers.length; i++) progress.flowers[i] = Array.isArray(s.flowers) ? s.flowers[i] === true : false;
+  for (const a of ACHIEVEMENTS) progress.done[a.id] = !!(s.done && s.done[a.id]);
+  if (Number.isInteger(s.time) && s.time >= 0 && s.time < PALETTES.length) progress.time = s.time;
+  progress.lampOn = s.lampOn !== false;
+  progress.fireOn = !!s.fireOn;
+  applyProgress();
+  // 资源与工具
+  inv.stone = (s.inv && s.inv.stone) || 0;
+  inv.wood = (s.inv && s.inv.wood) || 0;
+  inv.ore = (s.inv && s.inv.ore) || 0;
+  inv.torch = (s.inv && s.inv.torch) || 0;
+  inv.plank = (s.inv && s.inv.plank) || 0;
+  swordCrafted = !!s.swordCrafted;
+  pickUpgraded = !!s.pickUpgraded;
+  swordChip.hidden = !swordCrafted;
+  if (curTool === 'sword' && !swordCrafted) setTool('hand');
+  resBadgeUpdate();
+  blockBarUpdate();
+  craftRender();
+  // 位置
+  if (s.player) {
+    player.x = Number(s.player.x) || 0;
+    player.z = Number(s.player.z) || 0;
+    player.yaw = Number(s.player.yaw) || 0;
+    player.pitch = Number(s.player.pitch) || 0;
+    player.jumpY = 0;
+    player.velY = 0;
+    player.grounded = true;
+    player.ground = groundAt(player.x, player.z);
+  }
+  // 方块：清除上一份存档的动态方块，恢复基础方块状态
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (b.dynamic) {
+      blockIndexByKey.delete(b.key);
+      blocks.splice(i, 1);
+    }
+  }
+  blocks.forEach((b, i) => { b.idx = i; });
+  const brokenSet = new Set(Array.isArray(s.broken) ? s.broken : []);
+  for (const b of blocks) {
+    if (b.mat === 'pillar') continue;
+    const full = BLOCK_MATS[b.mat].hp;
+    if (brokenSet.has(b.key)) {
+      b.alive = false;
+      b.hp = full;
+      b.dmg = 0;
+      b.respawnAt = performance.now() + 30000;
+    } else {
+      b.alive = true;
+      b.hp = full;
+      b.dmg = 0;
+      b.respawnAt = 0;
+    }
+  }
+  if (Array.isArray(s.placed)) {
+    for (const pb of s.placed) {
+      if (!pb || !BLOCK_MATS[pb.mat] || !BLOCK_MATS[pb.mat].place) continue;
+      if (blockByKey(blockKey(pb.x, pb.y, pb.z))) continue;
+      pushBlock({ x: Number(pb.x), y: Number(pb.y), z: Number(pb.z), mat: pb.mat, hp: BLOCK_MATS[pb.mat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
+    }
+  }
+  syncJournalUI();
+  syncUI();
+}
+
+async function saveToSlot(i, silent) {
+  if (i < 0 || i >= SLOT_COUNT) return;
+  const data = collectSave();
+  await myStore.set(slotKey(i), data);
+  activeSlot = i;
+  if (!silent) toast('已保存到存档 ' + (i + 1));
+  if (!menuEl.hidden) renderSlots();
+}
+
+async function loadSlot(i) {
+  const s = await myStore.get(slotKey(i));
+  if (!s || typeof s !== 'object') { toast('存档 ' + (i + 1) + ' 是空的'); return; }
+  applySave(s);
+  activeSlot = i;
+  if (s.name && !profile.bound) {
+    profile.name = s.name;
+    profile.bound = true;
+    myStore.set('profile', profile);
+    net.myName = profile.name;
+    renderProfileUI();
+  }
+  closeMenu();
+  toast('已读取存档 ' + (i + 1));
+}
+
+async function deleteSlot(i) {
+  await myStore.remove(slotKey(i));
+  if (activeSlot === i) activeSlot = -1;
+  renderSlots();
+  toast('已删除存档 ' + (i + 1));
+}
+
+function setProfileName(raw) {
+  const name = String(raw || '').trim().slice(0, 12);
+  if (!name) { toast('先输入昵称'); return false; }
+  profile.name = name;
+  profile.bound = true;
+  myStore.set('profile', profile);
+  net.myName = name;
+  if (net.status === 'on') netSendHello();
+  renderProfileUI();
+  toast('已绑定玩家「' + name + '」');
+  return true;
+}
+
+function renderProfileUI() {
+  if (!nameInput) return;
+  nameInput.value = profile.name || '';
+  bindInfo.textContent = profile.name
+    ? '已绑定玩家「' + profile.name + '」· 联机时好友会看到这个名字'
+    : '未绑定 · 绑定后好友会看到你的昵称（ID ' + String(profile.id).slice(0, 6) + '…）';
+  bindInfo.classList.toggle('bound', !!profile.name);
+}
+
+async function renderSlots() {
+  if (!slotListEl) return;
+  const saves = [];
+  for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKey(i)));
+  slotListEl.innerHTML = saves.map((s, i) => {
+    const head = '<div class="slot-head"><b>存档 ' + (i + 1) + '</b>' + (i === activeSlot ? '<span class="slot-tag">当前</span>' : '') + '</div>';
+    if (!s || typeof s !== 'object') {
+      return '<div class="slot-row empty">' + head
+        + '<div class="slot-info">空存档 · 开始一局后可保存到这里</div>'
+        + '<div class="slot-btns"><button class="slot-btn primary" data-act="save" data-slot="' + i + '" type="button">保存当前</button></div></div>';
+    }
+    const d = new Date(s.ts || Date.now());
+    const dateStr = (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const iv = s.inv || {};
+    const stamps = (s.swordCrafted ? ' 🗡' : '') + (s.pickUpgraded ? ' ⛏+' : '');
+    const info = (s.name || '岛民') + ' · 🌼' + (s.flowerCount || 0) + ' · ⛏' + (iv.stone || 0) + ' 🪵' + (iv.wood || 0) + ' ✨' + (iv.ore || 0) + stamps
+      + '<span class="slot-date">' + dateStr + '</span>';
+    return '<div class="slot-row">' + head
+      + '<div class="slot-info">' + info + '</div>'
+      + '<div class="slot-btns">'
+      + '<button class="slot-btn primary" data-act="load" data-slot="' + i + '" type="button">开始</button>'
+      + '<button class="slot-btn" data-act="save" data-slot="' + i + '" type="button">存到这里</button>'
+      + '<button class="slot-btn danger" data-act="del" data-slot="' + i + '" type="button">删除</button>'
+      + '</div></div>';
+  }).join('');
+}
+
+function openMenu() {
+  renderProfileUI();
+  renderSlots();
+  menuEl.hidden = false;
+  hideHint();
+}
+function closeMenu() {
+  menuEl.hidden = true;
+}
+
+async function loadProfile() {
+  const saved = await myStore.get('profile');
+  if (saved && typeof saved === 'object' && saved.id) {
+    profile = { name: saved.name || '', id: String(saved.id), bound: !!saved.name };
+  } else {
+    profile = { name: '', id: genPlayerId(), bound: false };
+    await myStore.set('profile', profile);
+  }
+  net.clientId = profile.id;
+  if (profile.name) net.myName = profile.name;
+}
+
+if (bindBtn) {
+  bindBtn.addEventListener('click', () => { setProfileName(nameInput.value); });
+  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setProfileName(nameInput.value); });
+}
+if (menuCloseBtn) menuCloseBtn.addEventListener('click', closeMenu);
+if (menuBtn) menuBtn.addEventListener('click', openMenu);
+if (slotListEl) {
+  slotListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const i = Number(btn.dataset.slot);
+    const act = btn.dataset.act;
+    if (act === 'save') saveToSlot(i);
+    else if (act === 'load') loadSlot(i);
+    else if (act === 'del') { if (confirm('删除存档 ' + (i + 1) + '？')) deleteSlot(i); }
+  });
+}
+if (menuEl) {
+  menuEl.addEventListener('click', (e) => { if (e.target === menuEl) closeMenu(); });
+}
+
+// 自动保存到“当前存档”
+setInterval(() => {
+  if (activeSlot >= 0 && !sleepAnim && state.mode !== undefined) saveToSlot(activeSlot, true);
+}, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && activeSlot >= 0) saveToSlot(activeSlot, true);
+});
+
 window.__isle = {
   state,
   player,
@@ -3983,6 +4310,23 @@ window.__isle = {
   pvpTakeHit,
   craftDo,
   tryPlace,
+  openMenu,
+  closeMenu,
+  saveToSlot,
+  loadSlot,
+  deleteSlot,
+  setProfileName,
+  resetProfile: () => {
+    profile = { name: '', id: profile.id || genPlayerId(), bound: false };
+    myStore.set('profile', profile);
+    renderProfileUI();
+    renderSlots();
+  },
+  get profile() { return { ...profile }; },
+  get activeSlot() { return activeSlot; },
+  setActiveSlot: (i) => { activeSlot = i; },
+  collectSave,
+  applySave,
   setBuildMat: (m) => { buildMat = m; setTool('build'); },
   giveItem: (k, n) => { inv[k] = (inv[k] || 0) + n; resBadgeUpdate(); blockBarUpdate(); },
   netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z })),

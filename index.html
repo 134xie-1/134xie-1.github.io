@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=13">
+  <link rel="stylesheet" href="./style.css?v=14">
 </head>
 <body>
   <div id="app">
@@ -25,6 +25,7 @@
         <button id="gyroBtn" class="mode-btn" type="button" aria-label="陀螺仪视角">陀螺</button>
         <button id="landBtn" class="mode-btn" type="button" aria-label="横屏模式">横屏</button>
         <button id="fsBtn" class="mode-btn" type="button" aria-label="全屏">全屏</button>
+        <button id="menuBtn" class="mode-btn" type="button" aria-label="主界面">🏠</button>
       </div>
     </div>
     <button id="exitBtn" class="exit-btn" type="button" hidden aria-label="退出全屏">✕</button>
@@ -112,6 +113,29 @@
       <p>这台设备暂时无法启动 WebGL 渲染。</p>
     </div>
 
+    <div id="menu" class="menu-overlay" hidden>
+      <div class="menu-card">
+        <div class="menu-title">🏝️ 浮空岛</div>
+        <div class="menu-sub">3D 小岛漫游 · 采花挖矿 · 工作台合成 · 联机对战</div>
+
+        <div class="menu-section">
+          <div class="menu-label">玩家绑定</div>
+          <div class="menu-row">
+            <input id="nameInput" class="menu-input" type="text" maxlength="12" placeholder="输入昵称（最多12字）" autocomplete="off">
+            <button id="bindBtn" class="menu-btn primary" type="button">绑定</button>
+          </div>
+          <div id="bindInfo" class="menu-hint">未绑定 · 绑定后好友会看到你的昵称</div>
+        </div>
+
+        <div class="menu-section">
+          <div class="menu-label">存档（3 个槽位）</div>
+          <div id="slotList" class="slot-list"></div>
+        </div>
+
+        <button id="menuCloseBtn" class="menu-btn wide" type="button">进入小岛</button>
+      </div>
+    </div>
+
     <div id="craftPanel" class="net-panel" hidden>
       <div class="net-card">
         <button id="craftCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
@@ -147,6 +171,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=13"></script>
+  <script type="module" src="./main.js?v=14"></script>
 </body>
 </html>
