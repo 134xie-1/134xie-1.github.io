@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=50';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=50';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.0';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.0';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -100,6 +100,8 @@ const journalClose = document.getElementById('journalClose');
 const journalList = document.getElementById('journalList');
 const statFlowers = document.getElementById('statFlowers');
 const statDone = document.getElementById('statDone');
+const journalBar = document.getElementById('journalBar');
+const journalPct = document.getElementById('journalPct');
 const resetProgress = document.getElementById('resetProgress');
 
 const gl = canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' })
@@ -2117,9 +2119,24 @@ const flowerMeshes = FLOWERS.map((f, i) => {
 const FLOWER_TOTAL = flowerMeshes.length;
 const ACHIEVEMENTS = [
   { id: 'flower', icon: '🌼', title: '采下一朵小花', desc: '岛上藏着 ' + FLOWER_TOTAL + ' 朵野花，走近就能采' },
-  { id: 'fire', icon: '🔥', title: '点燃营地篝火', desc: '岛西侧的空地上有一堆没点燃的柴' },
+  { id: 'door', icon: '🚪', title: '推开小屋的门', desc: '走到小屋门口，对着门点「开门」' },
+  { id: 'house', icon: '🏠', title: '走进小屋', desc: '门开着的时候进屋看看，屋里是安全屋' },
+  { id: 'lamp', icon: '🏮', title: '点亮小屋的提灯', desc: '进小屋，点亮天花板下的吊灯' },
   { id: 'sleep', icon: '🛏️', title: '在小屋里睡一觉', desc: '睡一觉，天色会往前走一格' },
+  { id: 'fire', icon: '🔥', title: '点燃营地篝火', desc: '岛西侧的空地上有一堆没点燃的柴' },
   { id: 'swim', icon: '🌊', title: '下池塘游个泳', desc: '池塘在岛的西南角，水不深' },
+  { id: 'food', icon: '🍎', title: '吃一点东西', desc: '饱食度没满时，点快捷栏里的苹果 / 面包 / 烤肉' },
+  { id: 'chop', icon: '🪓', title: '砍倒一棵树', desc: '靠近树点「砍树 +5🪵」，5 秒后它会长回来' },
+  { id: 'mine', icon: '⛏', title: '挖到一块矿石', desc: '矿区的矿石藏在矿堆中间层，用镐子挖' },
+  { id: 'craft', icon: '🛠', title: '合成一样东西', desc: '打开背包里的小工作台，或放下工作台打开完整合成' },
+  { id: 'place', icon: '🧱', title: '放下一块方块', desc: '选快捷栏里的方块，对着地面点「放置」' },
+  { id: 'scooter', icon: '🛴', title: '骑上平衡车', desc: '点顶栏的 🛴 直接骑，速度变成 3 倍' },
+  { id: 'computer', icon: '💻', title: '用电脑进入我的世界', desc: '在屋里坐凳子 → 打开电脑 → 点进我的世界' },
+  { id: 'phone', icon: '📱', title: '打开奇线手机', desc: '点顶栏的 📱，里面也有微信、QQ 和我的世界' },
+  { id: 'mc', icon: '🟩', title: '去我的世界看看', desc: '在主界面选「我的世界」，读取或新建存档' },
+  { id: 'im', icon: '💬', title: '给联机好友发条消息', desc: '联机后，在微信 / QQ / 短信里给在线好友发消息' },
+  { id: 'night', icon: '🌙', title: '在夜晚的岛上走一走', desc: '点顶栏「夜晚」，或者在夜里出门看看（小心丧尸）' },
+  { id: 'zombie', icon: '🧟', title: '击退一只丧尸', desc: '夜里丧尸会出现，空手或拿武器把它打退' },
 ];
 
 const progress = {
@@ -2127,8 +2144,9 @@ const progress = {
   lampOn: true,
   fireOn: false,
   flowers: flowerMeshes.map(() => false),
-  done: { flower: false, fire: false, sleep: false, swim: false },
+  done: {},
 };
+for (const a of ACHIEVEMENTS) progress.done[a.id] = false;
 
 const store = (() => {
   try {
@@ -2625,6 +2643,7 @@ function syncUI() {
 function setTime(idx, persist = true) {
   timeIndex = idx;
   progress.time = idx;
+  if (idx === 3) achieve('night');
   paletteTarget = PALETTES[idx];
   sfx('time');
   for (const c of chips) c.classList.toggle('on', Number(c.dataset.time) === idx);
@@ -2763,6 +2782,7 @@ function toggleDoor() {
     return;
   }
   doorState.target = closing ? 0 : 1;
+  if (!closing) achieve('door');
   sfx('door');
   vibrate();
   toast(closing ? '门轻轻合上了' : '门吱呀一声打开了');
@@ -2770,6 +2790,7 @@ function toggleDoor() {
 function toggleLamp() {
   lampOn = !lampOn;
   progress.lampOn = lampOn;
+  if (lampOn) achieve('lamp');
   sfx('lamp');
   vibrate();
   saveProgress();
@@ -2816,6 +2837,7 @@ function chopTree(i) {
   rebuildTreeMesh();
   swingAt = performance.now();
   invAdd('wood', 5);
+  achieve('chop');
   spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 12);
   sfx('break');
   vibrate();
@@ -2906,6 +2928,7 @@ function setRiding(on, quiet) {
     if (riding) return;
     riding = true;
     if (!quiet) {
+      achieve('scooter');
       sfx('scooterOn');
       vibrate('light');
       toast('🛴 骑上平衡车 · 速度 ×3（再点一下下车）');
@@ -2976,6 +2999,7 @@ async function enterComputerMc() {
     }
   } catch (err) { pcFsRequested = false; }
   sfx('click');
+  achieve('computer');
   toast('进入我的世界 · 点顶部的「退出」回浮空岛');
 }
 async function enterPhoneMc() {
@@ -4024,6 +4048,7 @@ if (hotBarEl) {
       satiety = Math.min(100, satiety + def.food);
       statsUpdate();
       sfx('eat');
+      achieve('food');
       toast('吃下 ' + def.name + ' 🍽 饱食度 +' + def.food);
     } else {
       toast(def.name + ' ×' + s.n);
@@ -4818,6 +4843,7 @@ function setWorld(w, quiet) {
     if (state.mode !== 'first') setMode('first');
     player.x = 0; player.z = 0; player.yaw = 0; player.pitch = 0.04;
     player.ground = MC.baseY;
+    achieve('mc');
     if (!quiet) { closeMenu(); toast('欢迎来到我的世界 ⛏ 点按使用 · 长按挖掘 · 拖动转视角'); }
   } else {
     player.x = 0; player.z = 0; player.yaw = 0; player.pitch = 0;
@@ -5054,6 +5080,7 @@ function tryPlace() {
   }
   sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
+  achieve('place');
   resBadgeUpdate();
   blockBarUpdate();
   if (net.status === 'on') netSend({ t: 'place', x: pt.x, y: pt.y, z: pt.z, mat: buildMat, w: state.world });
@@ -5185,6 +5212,7 @@ function bagCraftDo(id) {
   if (r.gives.torch) invAdd('torch', r.gives.torch);
   if (r.gives.workbench) invAdd('workbench', r.gives.workbench);
   toast('做好了 ' + r.name + ' ' + r.icon);
+  achieve('craft');
   bagCraftRender();
 }
 if (bagCraftListEl) {
@@ -5232,6 +5260,7 @@ function craftDo(id) {
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
   if (r.once) r.done = true;
+  achieve('craft');
   resBadgeUpdate();
   blockBarUpdate();
   craftRender();
@@ -5315,7 +5344,7 @@ function breakBlock(b) {
   const m = BLOCK_MATS[b.mat];
   if (m.drop) {
     invAdd(m.drop, 1);
-    if (m.drop === 'ore') toast('挖到矿石！✨');
+    if (m.drop === 'ore') { toast('挖到矿石！✨'); achieve('mine'); }
   }
   // 食物掉落
   if (b.mat === 'leaf' && Math.random() < 0.25) { invAdd('apple', 1); toast('树上掉下一颗苹果 🍎'); }
@@ -5366,6 +5395,7 @@ function attackSwing() {
         zombies.splice(zi, 1);
         if (Math.random() < 0.35) { invAdd('rotten', 1); toast('击倒丧尸，掉落腐肉 🥩'); }
         else toast('击倒了一只丧尸 🧟');
+        achieve('zombie');
       }
     }
   }
@@ -5519,6 +5549,15 @@ setInterval(() => {
 
 /* ---------- 探索手账与进度 ---------- */
 
+// 标记一条手账达成（新达成时才刷新和存档）
+function achieve(id) {
+  if (progress.done[id]) return false;
+  progress.done[id] = true;
+  syncJournalUI();
+  saveProgress();
+  return true;
+}
+
 function syncJournalUI() {
   const doneCount = ACHIEVEMENTS.reduce((n, a) => n + (progress.done[a.id] ? 1 : 0), 0);
   flowerBadge.hidden = flowerCount <= 0;
@@ -5526,6 +5565,9 @@ function syncJournalUI() {
   exploreSummary.textContent = `采花 ${flowerCount}/${FLOWER_TOTAL} · 小事 ${doneCount}/${ACHIEVEMENTS.length}`;
   statFlowers.textContent = `${flowerCount}/${FLOWER_TOTAL}`;
   statDone.textContent = `${doneCount}/${ACHIEVEMENTS.length}`;
+  const pct = Math.round(((doneCount + flowerCount) / (ACHIEVEMENTS.length + FLOWER_TOTAL)) * 100);
+  if (journalPct) journalPct.textContent = pct + '%';
+  if (journalBar) journalBar.style.width = Math.max(0, Math.min(100, pct)) + '%';
   journalList.innerHTML = ACHIEVEMENTS.map((a) => {
     const done = !!progress.done[a.id];
     return `<li class="journal-item${done ? ' done' : ''}">`
@@ -6429,7 +6471,10 @@ function advance(dt) {
   zombieTick(dt);
   // 安全屋提示：夜里走进小屋
   const inH = state.world === 'isle' && inHouse();
-  if (inH && !wasInHouse && timeIndex === 3) toast('🏠 安全屋：丧尸进不来');
+  if (inH && !wasInHouse) {
+    achieve('house');
+    if (timeIndex === 3) toast('🏠 安全屋：丧尸进不来');
+  }
   wasInHouse = inH;
 }
 
@@ -7025,6 +7070,7 @@ function openPhonePage() {
   renderPhoneHome();
   updateDeviceClocks();
   hideHint();
+  achieve('phone');
   sfx('click');
 }
 function closePhonePage() {
@@ -7275,6 +7321,7 @@ function imSendFrom(platform) {
   list.push({ from: 'me', text, ts: Date.now(), name: net.myName || '我' });
   imNames[st.peer] = pr.name || imNames[st.peer] || '好友';
   netSend({ t: 'im', app, to: st.peer, from: net.myName || '岛民', text });
+  achieve('im');
   st.draft = '';
   sfx('click');
   renderAppBody(platform);
