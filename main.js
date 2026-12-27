@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=35';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=35';
+import { mqttConnect, ntfyConnect } from './net.js?v=36';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=36';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -4287,7 +4287,7 @@ if (heartsRow && foodRow) {
   for (let i = 0; i < 10; i++) {
     const h = document.createElement('span');
     h.className = 'stat-heart';
-    h.innerHTML = '<i class="st-bg">★</i><i class="st-fg">★</i>';
+    h.innerHTML = '<i class="st-bg">♥</i><i class="st-fg">♥</i>';
     heartsRow.appendChild(h);
     heartEls.push(h);
     const f = document.createElement('span');
