@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=43';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=43';
+import { mqttConnect, ntfyConnect } from './net.js?v=44';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=44';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -4860,6 +4860,7 @@ let lastTorchN = 0;
 let settings = { ...SETTINGS_DEFAULT };
 let displayHz = 60;
 let displayHzReady = false;
+let settingsFromStore = false;
 let fpsValue = 0;
 let fpsCount = 0;
 let fpsTime = 0;
@@ -4930,7 +4931,11 @@ async function boot() {
       }
     }
   } catch (err) { /* ignore */ }
-  try { applySettings((await myStore.get('settings')) || {}); } catch (err) { applySettings({}); }
+  try {
+    const savedSt = await myStore.get('settings');
+    settingsFromStore = !!(savedSt && typeof savedSt === 'object');
+    applySettings(savedSt || {});
+  } catch (err) { applySettings({}); }
   renderSoundBtn();
   renderCtrlModeBtn();
   renderGameCards();
@@ -5924,6 +5929,7 @@ const showFpsBtn = document.getElementById('showFpsBtn');
 const fpsChipEl = document.getElementById('fpsChip');
 const fpsNowEl = document.getElementById('fpsNow');
 const fpsNoteEl = document.getElementById('fpsNote');
+const fpsDeviceHintEl = document.getElementById('fpsDeviceHint');
 const qualityNoteEl = document.getElementById('qualityNote');
 let hzProbeStarted = false;
 let settingsSaveTimer = 0;
@@ -5952,9 +5958,13 @@ function syncSettingsUI() {
   if (showFpsBtn) showFpsBtn.textContent = settings.showFps ? '开启' : '关闭';
   if (qualityNoteEl) qualityNoteEl.textContent = settingsNoteText();
   if (fpsNoteEl) {
-    const hz = displayHzReady ? ('本机屏幕约 ' + displayHz + 'Hz') : '本机屏幕刷新率检测中…';
-    const over = displayHzReady && settings.fps > displayHz ? ' · 超过屏幕上限时按设备最高帧率运行' : '';
+    const hz = displayHzReady ? ('当前网页可用约 ' + displayHz + 'Hz') : '当前网页可用刷新率检测中…';
+    const over = displayHzReady && settings.fps > displayHz ? ' · 选更高会按 ' + displayHz + ' 帧运行' : '';
     fpsNoteEl.textContent = hz + ' · 帧率上限 ' + settings.fps + '帧' + over;
+  }
+  if (fpsDeviceHintEl) {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    fpsDeviceHintEl.hidden = !(ios && displayHzReady && displayHz <= 60);
   }
   updateFpsUI();
 }
@@ -6015,9 +6025,26 @@ function startDisplayHzProbe() {
     for (const c of snap) if (Math.abs(c - raw) < Math.abs(best - raw)) best = c;
     displayHz = Math.abs(best - raw) <= best * 0.15 ? best : Math.round(raw);
     displayHzReady = true;
+    autoPickFps();
     syncSettingsUI();
   };
   requestAnimationFrame(tick);
+}
+
+// 第一次打开（还没保存过设置）时，自动按设备能跑的刷新率选帧率上限
+function autoPickFps() {
+  if (settingsFromStore) return;
+  let best = 0;
+  for (const f of FPS_OPTIONS) if (f <= displayHz) best = f;
+  if (best && best !== settings.fps) {
+    settings.fps = best;
+    fpsLastDraw = 0;
+    fpsCount = 0;
+    fpsTime = 0;
+    fpsLast = 0;
+    fpsValue = 0;
+    saveSettings();
+  }
 }
 
 if (settingsBtn) settingsBtn.addEventListener('click', () => {
