@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=36';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=36';
+import { mqttConnect, ntfyConnect } from './net.js?v=37';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=37';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -4139,6 +4139,14 @@ function blockBarUpdate() {
 }
 
 const craftPanel = document.getElementById('craftPanel');
+// 合成台滚动按钮（横屏时内容放不下可点或直接滑动）
+{
+  const card = document.querySelector('#craftPanel .net-card');
+  const up = document.getElementById('craftScrollUp');
+  const dn = document.getElementById('craftScrollDown');
+  if (card && up) up.addEventListener('click', () => { card.scrollTop -= 140; });
+  if (card && dn) dn.addEventListener('click', () => { card.scrollTop += 140; });
+}
 const craftList = document.getElementById('craftList');
 const blockBar = document.getElementById('blockBar');
 const blockChips = [...document.querySelectorAll('.block-chip')];
