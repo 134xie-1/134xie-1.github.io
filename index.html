@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=47">
+  <link rel="stylesheet" href="./style.css?v=48">
 </head>
 <body>
   <div id="app">
@@ -30,6 +30,7 @@
     </div>
     <button id="exitBtn" class="exit-btn" type="button" hidden aria-label="退出全屏">✕</button>
     <button id="landBtn2" class="exit-btn land-fs-btn" type="button" hidden aria-label="切换横竖屏">横</button>
+    <button id="pcExitBtn" class="pc-exit-btn" type="button" hidden>✕ 退出 · 回到浮空岛</button>
 
     <div id="hint" class="hint">单指拖动旋转 · 双指缩放 · 点「上岛」去走走</div>
     <div id="fpsChip" class="fps-chip" hidden>-- FPS</div>
@@ -145,7 +146,7 @@
       <div class="splash-author">作者 134xie</div>
       <div class="splash-sub">采花 · 挖矿 · 建造 · 联机</div>
       <div class="splash-load"><i></i></div>
-      <div id="splashVersion" class="splash-version">版本 v47</div>
+      <div id="splashVersion" class="splash-version">版本 v48</div>
     </div>
 
     <div id="menu" class="menu-overlay" hidden>
@@ -184,7 +185,24 @@
         </div>
 
         <button id="menuCloseBtn" class="menu-btn wide" type="button">进入小岛</button>
-        <div id="menuVersion" class="menu-version">版本 v47</div>
+        <div id="menuVersion" class="menu-version">版本 v48</div>
+      </div>
+    </div>
+
+    <div id="pcPage" class="pc-page" hidden>
+      <div class="pc-window">
+        <div class="pc-bar">
+          <span class="pc-dots">● ● ●</span>
+          <span class="pc-url">🔒 我的世界 · 桌面</span>
+          <button id="pcPageClose" class="pc-close" type="button" aria-label="关闭电脑页面">✕</button>
+        </div>
+        <button id="pcEnterBtn" class="pc-enter" type="button">
+          <span class="pc-sub">MINECRAFT · 方块世界</span>
+          <span class="pc-blocks"><i style="background:#6fcf5a"></i><i style="background:#8f887e"></i><i style="background:#6d4c34"></i><i style="background:#6fc6e8"></i></span>
+          <span class="pc-logo">我的世界</span>
+          <span class="pc-play">▶ 点击进入我的世界</span>
+          <span class="pc-tip">进入后全屏放大 · 顶部有「退出」可回到浮空岛</span>
+        </button>
       </div>
     </div>
 
@@ -323,6 +341,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=47"></script>
+  <script type="module" src="./main.js?v=48"></script>
 </body>
 </html>
