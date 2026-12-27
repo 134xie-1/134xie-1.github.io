@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=25';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=25';
+import { mqttConnect, ntfyConnect } from './net.js?v=26';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=26';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2600,6 +2600,55 @@ function endUseHold(e) {
 interactBtn.addEventListener('pointerup', endUseHold);
 interactBtn.addEventListener('pointercancel', endUseHold);
 interactBtn.addEventListener('lostpointercapture', endUseHold);
+
+// ---- MC 模式「放置」按钮：按住连放，拖动转视角 ----
+const placeBtn = document.getElementById('placeBtn');
+const placeIcon = document.getElementById('placeIcon');
+let placeHoldTimer = 0;
+let placeLook = null;
+if (placeBtn) {
+  placeBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { if (placeBtn.setPointerCapture) placeBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const pt = fixPoint(e);
+    placeLook = { id: e.pointerId, x: pt.x, y: pt.y };
+    tryPlace();
+    clearInterval(placeHoldTimer);
+    placeHoldTimer = setInterval(() => { if (!placeBtn.hidden) tryPlace(); }, 320);
+    placeBtn.classList.add('holding');
+    hideHint();
+  });
+  placeBtn.addEventListener('pointermove', (e) => {
+    if (!placeLook || e.pointerId !== placeLook.id || state.mode !== 'first') return;
+    e.preventDefault();
+    const pt = fixPoint(e);
+    const dx = pt.x - placeLook.x;
+    const dy = pt.y - placeLook.y;
+    placeLook.x = pt.x;
+    placeLook.y = pt.y;
+    player.yaw += dx * 0.0042;
+    player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+  });
+  const endPlaceHold = (e) => {
+    if (placeLook && (!e || e.pointerId === placeLook.id)) placeLook = null;
+    clearInterval(placeHoldTimer);
+    placeBtn.classList.remove('holding');
+  };
+  placeBtn.addEventListener('pointerup', endPlaceHold);
+  placeBtn.addEventListener('pointercancel', endPlaceHold);
+  placeBtn.addEventListener('lostpointercapture', endPlaceHold);
+}
+
+// 每 50ms 同步放置按钮的显示（仅 MC 模式 + 建筑模式）
+setInterval(() => {
+  if (!placeBtn) return;
+  const show = ctrlMode === 'mc' && state.mode === 'first' && curTool === 'build' && !journalOpen && !sleepAnim;
+  if (placeBtn.hidden === show) placeBtn.hidden = !show;
+  if (show && placeIcon) {
+    const ic = (ITEMS[buildMat] && ITEMS[buildMat].icon) || '🧱';
+    if (placeIcon.textContent !== ic) placeIcon.textContent = ic;
+  }
+}, 80);
 
 let toastTimer = 0;
 function toast(text) {

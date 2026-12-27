@@ -1552,3 +1552,43 @@ body.landscape .bag-btn { width: 38px; height: 38px; font-size: 17px; }
 body.mc-ctrl .attack-btn,
 body.mc-ctrl .interact-btn { display: none !important; }
 body.mc-ctrl .hot-bar { pointer-events: auto; }
+
+/* ---------- MC 模式「放置」按钮（和 MC 一样拿着方块时出现） ---------- */
+.place-btn {
+  position: absolute;
+  right: calc(18px + var(--s-right));
+  bottom: calc(156px + var(--s-bottom));
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(150, 232, 178, 0.55);
+  background: rgba(22, 64, 40, 0.62);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: #fff;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+  z-index: 3;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.place-btn .atk-ico { font-size: 22px; line-height: 1; }
+.place-btn .atk-label { font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+.place-btn.holding, .place-btn:active { transform: scale(0.93); background: rgba(80, 180, 110, 0.45); }
+.place-btn[hidden] { display: none; }
+
+@media (orientation: landscape) {
+  .place-btn { right: calc(14px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
+  .place-btn .atk-ico { font-size: 19px; }
+}
+body.landscape .place-btn { right: calc(14px + var(--s-right)); bottom: calc(124px + var(--s-bottom)); width: 62px; height: 62px; }
