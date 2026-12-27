@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=22';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=22';
+import { mqttConnect, ntfyConnect } from './net.js?v=23';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=23';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2549,6 +2549,8 @@ const net = {
   seq: 0,
   lastSeq: new Map(),
   lastPos: 0,
+  lastPosSig: '',
+  lastPosAt: 0,
   lastNtfyPos: 0,
   lastNtfyHello: 0,
   myName: PEER_NAMES[Math.floor(Math.random() * PEER_NAMES.length)] + (Math.floor(Math.random() * 90) + 10),
@@ -2616,6 +2618,13 @@ function netRenderUI() {
     netPlayersEl.textContent = '在线：' + rows.join(' · ');
   }
 }
+let netLastReplyAt = 0;
+function netReplyHello() {
+  const now = performance.now();
+  if (now - netLastReplyAt < 1200) return;
+  netLastReplyAt = now;
+  netSendHello();
+}
 function netAddPeer(id, name, color) {
   if (id === net.clientId) return;
   const old = net.peers.get(id);
@@ -2640,6 +2649,7 @@ function netRemovePeer(id) {
   const pr = net.peers.get(id);
   if (!pr) return;
   net.peers.delete(id);
+  net.lastSeq.delete(id);
   sfx('leave');
   toast(pr.name + ' 离开了');
   netRenderUI();
@@ -2657,7 +2667,9 @@ function netHandleMessage(topic, payload) {
   if (msg.seq && msg.seq <= last) return;
   net.lastSeq.set(msg.id, msg.seq || last + 1);
   if (msg.t === 'hello') {
+    const isNew = !net.peers.has(msg.id);
     netAddPeer(msg.id, msg.name, msg.color);
+    if (isNew) netReplyHello();
   } else if (msg.t === 'pos') {
     const pr = net.peers.get(msg.id);
     if (!pr) return;
@@ -2690,6 +2702,8 @@ function netHandleMessage(topic, payload) {
 }
 function netDisconnect(quiet) {
   netAnnounced = false;
+  netAnnounced = false;
+  netWasDown = false;
   const conns = net.conns;
   net.conns = [];
   for (const c of conns) {
@@ -2703,6 +2717,7 @@ function netDisconnect(quiet) {
   if (!quiet) toast('已离开房间');
 }
 let netAnnounced = false;
+let netWasDown = false;
 let netLastAliveAt = 0;
 function netStartConnections() {
   for (const c of net.conns) {
@@ -2730,12 +2745,22 @@ function netStartConnections() {
         netSetStatus('on');
         netRenderUI();
         toast('已进入房间 ' + net.room);
+      } else if (netWasDown) {
+        netWasDown = false;
+        netSetStatus('on');
+        toast('联机已恢复');
+      } else {
+        netSetStatus('on');
       }
       netSendHello();
     };
     const onMessage = (topic, payload) => netHandleMessage(topic, payload);
     const onClose = () => {
       conn.alive = false;
+      if (net.room && netAnnounced && !net.conns.some((c) => c.alive)) {
+        netWasDown = true;
+        netStatusEl.textContent = '连接中断，正在重连…';
+      }
     };
     const m = def.kind === 'ntfy'
       ? ntfyConnect(netTopic(), { onOpen, onMessage })
@@ -2811,6 +2836,11 @@ setInterval(() => {
   if (net.status !== 'on' || !net.room) return;
   const now = performance.now();
   if (now - net.lastPos < 150) return;
+  // 位置没变化就降频：每 2.2 秒补一发心跳即可，省流量省电
+  const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0);
+  if (sig === net.lastPosSig && now - net.lastPosAt < 2200) return;
+  if (sig !== net.lastPosSig) net.lastPosAt = now;
+  net.lastPosSig = sig;
   net.lastPos = now;
   // MQTT 通道高频同步；ntfy 有限流，每 1 秒补一发
   const full = now - net.lastNtfyPos > 1000;
@@ -2826,6 +2856,8 @@ setInterval(() => {
     } else {
       netSend({ t: 'hello', name: net.myName, color: net.myColor }, { onlyMqtt: true });
     }
+    const kinds = [...new Set(net.conns.filter((c) => c.alive).map((c) => c.kind === 'ntfy' ? 'ntfy' : 'mqtt'))];
+    netStatusEl.textContent = '已连接 · 房间 ' + net.room + (kinds.length ? ' · 通道 ' + kinds.join('+') : '');
     for (const pr of [...net.peers.values()]) {
       if (now - pr.last > 15000) netRemovePeer(pr.id);
     }
@@ -2839,6 +2871,8 @@ setInterval(() => {
   }
   // 看门狗：在房间里但长时间没有任何动静 → 重建全部连接
   if (net.status === 'on' && net.room && performance.now() - netLastAliveAt > 25000) {
+    netWasDown = true;
+    netStatusEl.textContent = '连接中断，正在重连…';
     toast('联机连接不稳定，正在重连…');
     netStartConnections();
   }
@@ -3294,6 +3328,20 @@ function blockBottomAbove(x, z, head) {
     }
   }
   return bot;
+}
+let lastGhostT = 0;
+// 其他玩家脚下站立用的方块顶（站上方块时幽灵小人不会陷进去）
+function ghostTopUnder(x, z) {
+  let top = -Infinity;
+  for (const b of blocks) {
+    if (!b.alive || b.mat === 'torch') continue;
+    if (Math.abs(x - b.x) < BLOCK * 0.5 && Math.abs(z - b.z) < BLOCK * 0.5) {
+      const t = b.y + BLOCK * 0.5;
+      const tg = groundAt(x, z);
+      if (t > top && t >= tg - 0.05 && t - tg < 0.95) top = t;
+    }
+  }
+  return top;
 }
 function rayTargetBlock() {
   const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
@@ -4010,9 +4058,12 @@ function render(time) {
     drawMesh(matMeshes[targetedBlock.mat], M4.model(targetedBlock.x, targetedBlock.y, targetedBlock.z, 0, BLOCK * 1.08), { alpha: 0.35, emissive: 0.6 });
   }
 
-  // 联机：画其他玩家（不同颜色的小人，位置平滑插值）
+  // 联机：画其他玩家（不同颜色的小人，位置平滑插值，帧率无关）
   if (net.status === 'on' && net.peers.size) {
-    const k = Math.min(1, 0.016 * 10);
+    const nowG = performance.now();
+    const dtG = Math.min(0.05, Math.max(0.001, (nowG - lastGhostT) / 1000));
+    lastGhostT = nowG;
+    const k = 1 - Math.exp(-dtG * 10);
     for (const pr of net.peers.values()) {
       pr.dx += (pr.x - pr.dx) * k;
       pr.dz += (pr.z - pr.dz) * k;
@@ -4020,7 +4071,8 @@ function render(time) {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       pr.dyaw += d * k;
       const bob = pr.mv ? Math.abs(Math.sin(time * 6)) * 0.015 : 0;
-      const base = M4.model(pr.dx, groundAt(pr.dx, pr.dz) + pr.jy + bob, pr.dz, Math.PI - pr.dyaw, 1);
+      const gy = Math.max(groundAt(pr.dx, pr.dz), ghostTopUnder(pr.dx, pr.dz));
+      const base = M4.model(pr.dx, gy + pr.jy + bob, pr.dz, Math.PI - pr.dyaw, 1);
       const swing = pr.mv ? Math.sin(time * 6) * 0.06 : 0;
       for (const side of [-1, 1]) {
         const s = side === 1 ? swing : -swing;
