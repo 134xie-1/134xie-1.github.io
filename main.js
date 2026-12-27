@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=23';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=23';
+import { mqttConnect, ntfyConnect } from './net.js?v=24';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=24';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2486,14 +2486,34 @@ function stopAttackHold() {
   clearInterval(attackHoldTimer);
   attackBtn.classList.remove('holding');
 }
+let attackLook = null;
 attackBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  try { if (attackBtn.setPointerCapture) attackBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const pt = fixPoint(e);
+  attackLook = { id: e.pointerId, x: pt.x, y: pt.y };
   startAttackHold();
   hideHint();
 });
-attackBtn.addEventListener('pointerup', stopAttackHold);
-attackBtn.addEventListener('pointercancel', stopAttackHold);
-attackBtn.addEventListener('lostpointercapture', stopAttackHold);
+// 按住攻击键的同时拖动手指可以转视角（边打边转方向）
+attackBtn.addEventListener('pointermove', (e) => {
+  if (!attackLook || e.pointerId !== attackLook.id || state.mode !== 'first') return;
+  e.preventDefault();
+  const pt = fixPoint(e);
+  const dx = pt.x - attackLook.x;
+  const dy = pt.y - attackLook.y;
+  attackLook.x = pt.x;
+  attackLook.y = pt.y;
+  player.yaw += dx * 0.0042;
+  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+});
+function endAttackHold(e) {
+  if (attackLook && (!e || e.pointerId === attackLook.id)) attackLook = null;
+  stopAttackHold();
+}
+attackBtn.addEventListener('pointerup', endAttackHold);
+attackBtn.addEventListener('pointercancel', endAttackHold);
+attackBtn.addEventListener('lostpointercapture', endAttackHold);
 
 let miningHoldTimer = 0;
 function startSwing() {
@@ -2507,14 +2527,34 @@ function startSwing() {
 function stopSwing() {
   clearInterval(miningHoldTimer);
 }
+let useLook = null;
 interactBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  try { if (interactBtn.setPointerCapture) interactBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const pt = fixPoint(e);
+  useLook = { id: e.pointerId, x: pt.x, y: pt.y };
   startSwing();
   hideHint();
 });
-interactBtn.addEventListener('pointerup', stopSwing);
-interactBtn.addEventListener('pointercancel', stopSwing);
-interactBtn.addEventListener('lostpointercapture', stopSwing);
+// 按住使用键拖动也能转视角（边放方块边瞄准）
+interactBtn.addEventListener('pointermove', (e) => {
+  if (!useLook || e.pointerId !== useLook.id || state.mode !== 'first') return;
+  e.preventDefault();
+  const pt = fixPoint(e);
+  const dx = pt.x - useLook.x;
+  const dy = pt.y - useLook.y;
+  useLook.x = pt.x;
+  useLook.y = pt.y;
+  player.yaw += dx * 0.0042;
+  player.pitch = Math.max(-1.35, Math.min(1.15, player.pitch - dy * 0.0036));
+});
+function endUseHold(e) {
+  if (useLook && (!e || e.pointerId === useLook.id)) useLook = null;
+  stopSwing();
+}
+interactBtn.addEventListener('pointerup', endUseHold);
+interactBtn.addEventListener('pointercancel', endUseHold);
+interactBtn.addEventListener('lostpointercapture', endUseHold);
 
 let toastTimer = 0;
 function toast(text) {
