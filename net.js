@@ -1,12 +1,20 @@
 // ============================================================
-// 极简 MQTT 3.1.1 over WebSocket —— 联机中转
-// 不需要任何后端：两个玩家连到同一个公共 MQTT 服务器，
-// 订阅同一个房间主题，互相转发位置。
+// 联机传输层：
+// - 极简 MQTT 3.1.1 over WebSocket（三个公共服务器）
+// - ntfy 纯 HTTPS 发布/订阅（EventSource 收、SDK fetch 发）
+// 都带自动重连与退避，连接断开后自己恢复，不再轻易掉线。
 // ============================================================
+
+function backoffMs(retry) {
+  return Math.min(1000 * Math.pow(2, retry), 15000);
+}
 
 export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
   let ws = null;
   let alive = false;
+  let manualClose = false;
+  let retry = 0;
+  let retryTimer = 0;
   const clientId = 'dsh' + Math.random().toString(36).slice(2, 12);
   const enc = (s) => new TextEncoder().encode(s);
   const dec = new TextDecoder();
@@ -26,17 +34,24 @@ export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
     return [...varint(u.length), ...u];
   }
 
+  function scheduleReconnect() {
+    if (manualClose) return;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, backoffMs(retry++));
+  }
+
   function connect() {
+    if (manualClose) return;
     try {
       ws = new WebSocket(url);
     } catch (err) {
       onError && onError(err);
+      scheduleReconnect();
       return;
     }
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
-      // CONNECT
-      const vh = [0, 4, ...enc('MQTT'), 4, 0x02, 0, 30]; // 协议名、等级4、clean session、keepalive 30s
+      const vh = [0, 4, ...enc('MQTT'), 4, 0x02, 0, 30];
       const body = [...vh, ...str(clientId)];
       ws.send(new Uint8Array([0x10, ...varint(body.length), ...body]).buffer);
     };
@@ -54,30 +69,28 @@ export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
       }
       const kind = b0 & 0xF0;
       if (kind === 0x20) {
-        // CONNACK
         if (buf[i] === 0) {
           alive = true;
+          retry = 0;
           onOpen && onOpen();
         } else {
           onError && onError(new Error('MQTT CONNACK ' + buf[i]));
         }
       } else if (kind === 0x30) {
-        // PUBLISH
         const qos = (b0 >> 1) & 3;
         const tl = (buf[i] << 8) | buf[i + 1];
         const topic = dec.decode(buf.subarray(i + 2, i + 2 + tl));
         const payload = dec.decode(buf.subarray(i + 2 + tl + (qos > 0 ? 2 : 0)));
         onMessage && onMessage(topic, payload);
       }
-      // PINGRESP / SUBACK：忽略
     };
     ws.onclose = () => {
+      const wasAlive = alive;
       alive = false;
       onClose && onClose();
+      if (wasAlive || !manualClose) scheduleReconnect();
     };
-    ws.onerror = (e) => {
-      onError && onError(e);
-    };
+    ws.onerror = (e) => onError && onError(e);
   }
   connect();
 
@@ -99,6 +112,8 @@ export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
       if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xC0, 0]).buffer);
     },
     close() {
+      manualClose = true;
+      clearTimeout(retryTimer);
       try {
         ws && ws.close();
       } catch (err) { /* ignore */ }
@@ -106,45 +121,59 @@ export function mqttConnect(url, { onOpen, onMessage, onClose, onError }) {
   };
 }
 
-// ============================================================
-// ntfy 中转：纯 HTTPS 的发布/订阅（EventSource 收消息，POST 发消息）。
-// 不需要密钥，跨域允许 *，适合在 MQTT 端口被网络屏蔽时兜底。
-// ============================================================
 export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
   let es = null;
   let opened = false;
-  try {
-    es = new EventSource('https://ntfy.sh/' + topic + '/sse');
-  } catch (err) {
-    onError && onError(err);
-    return { alive: false, publish() {}, close() {}, ping() {} };
+  let closed = false;
+  let retry = 0;
+  let retryTimer = 0;
+
+  function scheduleReconnect() {
+    if (closed) return;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, backoffMs(retry++));
   }
-  es.onopen = () => {
-    if (!opened) {
-      opened = true;
-      onOpen && onOpen();
-    }
-  };
-  es.onmessage = (e) => {
-    // ntfy 的 SSE 事件是包装 JSON：真正的消息在 message 字段里
-    let data = e.data;
+
+  function connect() {
+    if (closed) return;
     try {
-      const w = JSON.parse(e.data);
-      if (w && typeof w.message === 'string') data = w.message;
-    } catch (err) { /* 原样传递 */ }
-    if (typeof window !== 'undefined') window.__ntfyCount = (window.__ntfyCount || 0) + 1;
-    onMessage && onMessage(topic, data);
-  };
-  es.onerror = () => {
-    if (typeof window !== 'undefined') window.__ntfyErr = (window.__ntfyErr || 0) + 1;
-    // SSE 自带重连；真正断开会由上层超时/心跳兜底
-  };
+      es = new EventSource('https://ntfy.sh/' + topic + '/sse');
+    } catch (err) {
+      onError && onError(err);
+      scheduleReconnect();
+      return;
+    }
+    es.onopen = () => {
+      retry = 0;
+      if (!opened) {
+        opened = true;
+        onOpen && onOpen();
+      }
+    };
+    es.onmessage = (e) => {
+      // ntfy 的 SSE 事件是包装 JSON：真正的消息在 message 字段里
+      let data = e.data;
+      try {
+        const w = JSON.parse(e.data);
+        if (w && typeof w.message === 'string') data = w.message;
+      } catch (err) { /* 原样传递 */ }
+      onMessage && onMessage(topic, data);
+    };
+    es.onerror = () => {
+      // EventSource 通常自动重连；若彻底关闭则手动重建
+      if (es && es.readyState === 2) {
+        try { es.close(); } catch (err) { /* ignore */ }
+        es = null;
+        opened = false;
+        scheduleReconnect();
+      }
+    };
+  }
+  connect();
+
   return {
     get alive() {
-      return opened;
-    },
-    get readyState() {
-      return es ? es.readyState : 3;
+      return opened && !!es && es.readyState === 1;
     },
     publish(t, payload) {
       // Mini App 的 fishapp:// 来源会被 ntfy 拒发；优先走 Fish Pocket SDK
@@ -158,9 +187,11 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError }) {
     },
     ping() { /* SSE keepalive 自带 */ },
     close() {
+      closed = true;
+      clearTimeout(retryTimer);
       opened = false;
       try {
-        es.close();
+        es && es.close();
       } catch (err) { /* ignore */ }
     },
   };

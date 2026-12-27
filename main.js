@@ -2561,7 +2561,10 @@ function netHandleMessage(topic, payload) {
   if (topic !== netTopic()) return;
   let msg = null;
   try { msg = JSON.parse(payload); } catch (err) { return; }
-  if (!msg || !msg.id || msg.id === net.clientId) return;
+  if (!msg || !msg.id) return;
+  // 收到任何消息（包括自己消息的回显）都说明通道还活着
+  netLastAliveAt = performance.now();
+  if (msg.id === net.clientId) return;
   // 多条通道会收到同一消息的副本，按 seq 去重
   const last = net.lastSeq.get(msg.id) || 0;
   if (msg.seq && msg.seq <= last) return;
@@ -2595,6 +2598,7 @@ function netHandleMessage(topic, payload) {
   }
 }
 function netDisconnect(quiet) {
+  netAnnounced = false;
   const conns = net.conns;
   net.conns = [];
   for (const c of conns) {
@@ -2607,12 +2611,13 @@ function netDisconnect(quiet) {
   netRenderUI();
   if (!quiet) toast('已离开房间');
 }
+let netAnnounced = false;
+let netLastAliveAt = 0;
 function netStartConnections() {
   for (const c of net.conns) {
     try { c.m.close(); } catch (err) { /* ignore */ }
   }
   net.conns = [];
-  let announced = false;
   setTimeout(() => {
     if (net.room && !net.conns.some((c) => c.alive)) {
       toast('联机服务器连不上，请换网络再试');
@@ -2628,8 +2633,9 @@ function netStartConnections() {
       if (net.room === null) return;
       if (conn.m && conn.m.subscribe) conn.m.subscribe(netTopic());
       conn.alive = true;
-      if (!announced) {
-        announced = true;
+      netLastAliveAt = performance.now();
+      if (!netAnnounced) {
+        netAnnounced = true;
         netSetStatus('on');
         netRenderUI();
         toast('已进入房间 ' + net.room);
@@ -2730,7 +2736,7 @@ setInterval(() => {
       netSend({ t: 'hello', name: net.myName, color: net.myColor }, { onlyMqtt: true });
     }
     for (const pr of [...net.peers.values()]) {
-      if (now - pr.last > 6000) netRemovePeer(pr.id);
+      if (now - pr.last > 15000) netRemovePeer(pr.id);
     }
   }
 }, 3000);
@@ -2740,7 +2746,21 @@ setInterval(() => {
       try { c.m.ping(); } catch (err) { /* ignore */ }
     }
   }
+  // 看门狗：在房间里但长时间没有任何动静 → 重建全部连接
+  if (net.status === 'on' && net.room && performance.now() - netLastAliveAt > 25000) {
+    toast('联机连接不稳定，正在重连…');
+    netStartConnections();
+  }
 }, 20000);
+
+// 页面回到前台时补一次心跳；通道全灭则重建
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && net.status === 'on' && net.room) {
+    netSendHello();
+    netLastAliveAt = performance.now();
+    if (!net.conns.some((c) => c.alive)) netStartConnections();
+  }
+});
 window.addEventListener('beforeunload', () => {
   if (net.status === 'on') {
     try { netSend({ t: 'bye' }); } catch (err) { /* ignore */ }
