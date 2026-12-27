@@ -1,6 +1,6 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=16';
+import { mqttConnect, ntfyConnect } from './net.js?v=17';
 
 const canvas = document.getElementById('gl');
 const hint = document.getElementById('hint');
@@ -2967,6 +2967,29 @@ function makeToolMesh(kind) {
     b.box([-0.03, -0.014, 0.12], [0.03, 0.014, 0.24], M);
     b.box([-0.035, -0.014, 0.2], [-0.018, 0.014, 0.27], S);
     b.box([0.018, -0.014, 0.2], [0.035, 0.014, 0.27], S);
+  } else if (kind === 'sword') {
+    // 木剑：握柄 + 剑格 + 剑身 + 剑尖
+    const BLADE = hex('#e6d3a6');   // 浅木色剑身
+    const BLADE2 = hex('#d3bb86');  // 剑身侧面
+    const GRIP = hex('#6a4a30');
+    const POMMEL = hex('#4f3a27');
+    // 握柄（末端略翘，带缠绳）
+    b.box([-0.016, -0.016, -0.15], [0.016, 0.016, 0.015], GRIP);
+    b.box([-0.019, -0.019, -0.11], [0.019, 0.019, -0.075], H);
+    b.box([-0.019, -0.019, -0.045], [0.019, 0.019, -0.01], H);
+    // 剑首（配重球）
+    b.box([-0.024, -0.024, -0.185], [0.024, 0.024, -0.145], POMMEL);
+    // 剑格
+    b.box([-0.075, -0.02, 0.015], [0.075, 0.02, 0.048], S);
+    b.box([-0.075, -0.02, 0.03], [-0.06, 0.02, 0.048], M);
+    b.box([0.06, -0.02, 0.03], [0.075, 0.02, 0.048], M);
+    // 剑身（带中脊：两侧斜面 + 中央脊）
+    b.box([-0.042, -0.009, 0.048], [0.042, 0.009, 0.33], BLADE);
+    b.box([-0.042, -0.009, 0.048], [-0.02, 0.009, 0.33], BLADE2);
+    b.box([0.02, -0.009, 0.048], [0.042, 0.009, 0.33], BLADE2);
+    // 剑尖
+    b.box([-0.03, -0.008, 0.33], [0.03, 0.008, 0.375], BLADE);
+    b.box([-0.014, -0.006, 0.375], [0.014, 0.006, 0.4], BLADE2);
   } else {
     b.box([-0.012, -0.012, -0.14], [0.012, 0.012, 0.2], H);
     b.box([-0.05, -0.045, 0.16], [0.05, 0.045, 0.175], M);
@@ -2974,7 +2997,11 @@ function makeToolMesh(kind) {
   }
   return b.done();
 }
-const toolMeshes = { pick: uploadRaw(makeToolMesh('pick')), axe: uploadRaw(makeToolMesh('axe')) };
+const toolMeshes = {
+  pick: uploadRaw(makeToolMesh('pick')),
+  axe: uploadRaw(makeToolMesh('axe')),
+  sword: uploadRaw(makeToolMesh('sword')),
+};
 
 // 方块布局（确定性，联机各端一致）
 function placeBlocks() {
@@ -4353,6 +4380,7 @@ window.__isle = {
   get inv() { return { ...inv }; },
   get pvpState() { return { hp: pvp.hp, active: pvpActive }; },
   get curTool() { return curTool; },
+  get toolMeshKeys() { return Object.keys(toolMeshes); },
   setTool,
   mineSwing,
   attackSwing,
