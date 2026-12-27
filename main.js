@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=21';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=21';
+import { mqttConnect, ntfyConnect } from './net.js?v=22';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=22';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2467,7 +2467,13 @@ function attackHit() {
     mineSwing();
     return;
   }
-  if (pvpActive) attackSwing();
+  if (pvpActive) {
+    attackSwing();
+    return;
+  }
+  // 空挥也有挥砍动作
+  swingAt = performance.now();
+  sfx('swing');
 }
 let attackHoldTimer = 0;
 function startAttackHold() {
@@ -3086,6 +3092,13 @@ const TOOL_DMG = {
 let curTool = 'hand';
 let swingAt = 0;
 let handDbg = null;
+// 挥砍动作进度：0 → 1 → 0（约 260ms）
+function swingAmount() {
+  if (!swingAt) return 0;
+  const st = (performance.now() - swingAt) / 260;
+  if (st >= 1) { swingAt = 0; return 0; }
+  return Math.sin(st * Math.PI);
+}
 let buildMat = 'stone';
 let pickUpgraded = false;
 let swordCrafted = false;
@@ -3344,6 +3357,7 @@ function tryPlace() {
   const onGround = Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
   if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   invTake(cost, 1);
+  swingAt = performance.now();
   pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
   sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
@@ -4033,17 +4047,20 @@ function render(time) {
     ];
     const walk = player.grounded && player.moving ? Math.sin(player.walkPhase) : 0;
     const idle = Math.sin(time * 1.5) * 0.006;
+    const swingK = swingAmount();
     for (const side of [-1, 1]) {
       const sway = walk * 0.018 * side;
-      const offR = side * 0.172;
-      const offU = -0.212 + idle + sway;
-      const offF = 0.27;
+      // 右手挥砍：手臂向下压、向前送、略向左收
+      const sw = side === 1 ? swingK : 0;
+      const offR = side * 0.172 - sw * 0.055;
+      const offU = -0.212 + idle + sway - sw * 0.075;
+      const offF = 0.27 + sw * 0.055;
       const px = eye[0] + R[0] * offR + U[0] * offU + F[0] * offF;
       const py = eye[1] + R[1] * offR + U[1] * offU + F[1] * offF;
       const pz = eye[2] + R[2] * offR + U[2] * offU + F[2] * offF;
-      let zx = F[0] + U[0] * (0.2 + sway * 2.5) + R[0] * (side * -0.42);
-      let zy = F[1] + U[1] * (0.2 + sway * 2.5) + R[1] * (side * -0.42);
-      let zz = F[2] + U[2] * (0.2 + sway * 2.5) + R[2] * (side * -0.42);
+      let zx = F[0] + U[0] * (0.2 + sway * 2.5 - sw * 0.6) + R[0] * (side * -0.42 + sw * 0.2);
+      let zy = F[1] + U[1] * (0.2 + sway * 2.5 - sw * 0.6) + R[1] * (side * -0.42 + sw * 0.2);
+      let zz = F[2] + U[2] * (0.2 + sway * 2.5 - sw * 0.6) + R[2] * (side * -0.42 + sw * 0.2);
       const zl = Math.hypot(zx, zy, zz) || 1;
       zx /= zl; zy /= zl; zz /= zl;
       const d = R[0] * zx + R[1] * zy + R[2] * zz;
@@ -4101,20 +4118,25 @@ function render(time) {
       let yz = xx * zy - xy * zx;
       const yl = Math.hypot(yx, yy, yz) || 1;
       yx /= yl; yy /= yl; yz /= yl;
-      // 挥动：240ms 内绕 x 轴把工具尖往前方劈下
-      let swing = 0;
-      if (swingAt) {
-        const st = (performance.now() - swingAt) / 240;
-        if (st < 1) swing = Math.sin(st * Math.PI) * 1.05;
-        else swingAt = 0;
-      }
-      const cs = Math.cos(swing), sn = Math.sin(swing);
-      const yx2 = yx * cs + zx * sn;
-      const yy2 = yy * cs + zy * sn;
-      const yz2 = yz * cs + zz * sn;
-      const zx2 = zx * cs - yx * sn;
-      const zy2 = zy * cs - yy * sn;
-      const zz2 = zz * cs - yz * sn;
+      // 挥砍：先绕 x 轴向前劈下（1.35 rad），再绕 y 轴向左横扫
+      const chop = swingK * 1.35;
+      const sweep = swingK * 0.55;
+      const cs = Math.cos(chop), sn = Math.sin(chop);
+      const yx1 = yx * cs + zx * sn;
+      const yy1 = yy * cs + zy * sn;
+      const yz1 = yz * cs + zz * sn;
+      const zx1 = zx * cs - yx * sn;
+      const zy1 = zy * cs - yy * sn;
+      const zz1 = zz * cs - yz * sn;
+      const cw = Math.cos(sweep), sw2 = Math.sin(sweep);
+      // 绕 y1 轴旋转：x 与 z1 在垂直 y1 的平面内转
+      const xx2 = xx * cw - zx1 * sw2;
+      const xy2b = xy * cw - zy1 * sw2;
+      const xz2b = xz * cw - zz1 * sw2;
+      const zx2 = zx1 * cw + xx * sw2;
+      const zy2 = zy1 * cw + xy * sw2;
+      const zz2 = zz1 * cw + xz * sw2;
+      const yx2 = yx1, yy2 = yy1, yz2 = yz1;
       const sc2 = hold.scale;
       // 握点：让工具的 gripZ 处落在掌心
       const offZ = hold.gripZ * sc2;
@@ -4122,12 +4144,12 @@ function render(time) {
       const ty = palmY - zy2 * offZ;
       const tz = palmZ - zz2 * offZ;
       const tm = new Float32Array([
-        xx * sc2, xy * sc2, xz * sc2, 0,
+        xx2 * sc2, xy2b * sc2, xz2b * sc2, 0,
         yx2 * sc2, yy2 * sc2, yz2 * sc2, 0,
         zx2 * sc2, zy2 * sc2, zz2 * sc2, 0,
         tx, ty, tz, 1,
       ]);
-      handDbg = { z: [zx2, zy2, zz2], y: [yx2, yy2, yz2], x: [xx, xy, xz], p: [tx, ty, tz], palm: [palmX, palmY, palmZ] };
+      handDbg = { z: [zx2, zy2, zz2], y: [yx2, yy2, yz2], x: [xx2, xy2b, xz2b], p: [tx, ty, tz], palm: [palmX, palmY, palmZ] };
       drawMesh(toolMeshes[curTool], tm, {});
     }
   }
