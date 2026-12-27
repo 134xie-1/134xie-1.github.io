@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=34';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=34';
+import { mqttConnect, ntfyConnect } from './net.js?v=35';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=35';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3125,7 +3125,7 @@ const BLOCK_MATS = {
 const QUARRY = { x: -4.2, z: -3.2 };
 const ARENA = { x: 3.5, z: -2.8, r: 1.7 };
 const blocks = [];
-const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0 };
+const inv = { stone: 0, wood: 0, ore: 0, torch: 0, plankfull: 0, plankslab: 0, apple: 0, mushroom: 0, rotten: 0, bread: 0, meat: 0 };
 const PLACE_ORDER = ['stone', 'wood', 'moss', 'plankfull', 'plankslab', 'torch'];
 // 方块顶/底高度（台阶木板是半格高：顶在方块中心）
 function blockTopY(b) { return b.mat === 'plankslab' ? b.y : b.y + BLOCK * 0.5; }
@@ -3139,6 +3139,11 @@ const ITEMS = {
   torch: { name: '火把', icon: '🔥', place: 'torch' },
   plankfull: { name: '完整木板', icon: '🟤', place: 'plankfull' },
   plankslab: { name: '台阶木板', icon: '🟫', place: 'plankslab' },
+  apple: { name: '苹果', icon: '🍎', food: 20 },
+  mushroom: { name: '蘑菇', icon: '🍄', food: 15 },
+  rotten: { name: '腐肉', icon: '🥩', food: 8 },
+  bread: { name: '面包', icon: '🍞', food: 35 },
+  meat: { name: '烤肉', icon: '🍖', food: 45 },
 };
 const STACK_MAX = 64;
 const HOT_SIZE = 9;
@@ -3305,6 +3310,13 @@ if (hotBarEl) {
       blockBarUpdate();
       hotBarUpdate();
       toast('已选择 ' + def.name);
+    } else if (def.food) {
+      if (satiety >= 99.5) { toast('现在还饱着，吃不下'); return; }
+      invTake(s.id, 1);
+      satiety = Math.min(100, satiety + def.food);
+      statsUpdate();
+      sfx('pick');
+      toast('吃下 ' + def.name + ' 🍽 饱食度 +' + def.food);
     } else {
       toast(def.name + ' ×' + s.n);
     }
@@ -3341,6 +3353,9 @@ let swordCrafted = false;
 let targetedBlock = null;
 let pvpActive = false;
 const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
+// 饱食度 0..100（10 颗 × 10），随时间下降，为 0 时缓慢掉血；睡觉回满
+let satiety = 100;
+let starveT = 0;
 
 // 通用小网格构建器（法线背离 ref 点）
 function miniBuilder(seed) {
@@ -4062,11 +4077,13 @@ INTERACTABLES.push({
 });
 
 // 合成配方
-const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨' };
+const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上照亮夜晚' },
   { id: 'plankfull', name: '完整木板', icon: '🟤', cost: { wood: 2 }, gives: { plankfull: 2 }, desc: '一整块木地板' },
   { id: 'plankslab', name: '台阶木板', icon: '🟫', cost: { wood: 1 }, gives: { plankslab: 2 }, desc: '半格高的木台阶' },
+  { id: 'bread', name: '面包', icon: '🍞', cost: { apple: 2 }, gives: { bread: 1 }, desc: '饱食度 +35' },
+  { id: 'meat', name: '烤肉', icon: '🍖', cost: { rotten: 2 }, gives: { meat: 1 }, desc: '饱食度 +45' },
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
 ];
@@ -4100,6 +4117,9 @@ function craftDo(id) {
   if (r.gives.torch) invAdd('torch', r.gives.torch);
   if (r.gives.plankfull) invAdd('plankfull', r.gives.plankfull);
   if (r.gives.plankslab) invAdd('plankslab', r.gives.plankslab);
+  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat']) {
+    if (r.gives[fk]) invAdd(fk, r.gives[fk]);
+  }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
   if (r.once) r.done = true;
@@ -4179,6 +4199,9 @@ function breakBlock(b) {
     invAdd(m.drop, 1);
     if (m.drop === 'ore') toast('挖到矿石！✨');
   }
+  // 食物掉落
+  if (b.mat === 'leaf' && Math.random() < 0.25) { invAdd('apple', 1); toast('树上掉下一颗苹果 🍎'); }
+  if (b.mat === 'swamp' && Math.random() < 0.12) { invAdd('mushroom', 1); toast('挖到一朵蘑菇 🍄'); }
   if (net.status === 'on') netSend({ t: 'block', key: b.key, hp: 0 });
 }
 const atkCdEl = document.getElementById('atkCd');
@@ -4223,7 +4246,8 @@ function attackSwing() {
       if (zb.hp <= 0) {
         spawnShards({ x: zb.x, y: zb.y + 0.3, z: zb.z, mat: 'moss' }, 10);
         zombies.splice(zi, 1);
-        toast('击倒了一只丧尸 🧟');
+        if (Math.random() < 0.35) { invAdd('rotten', 1); toast('击倒丧尸，掉落腐肉 🥩'); }
+        else toast('击倒了一只丧尸 🧟');
       }
     }
   }
@@ -4249,11 +4273,41 @@ function pvpTakeHit(dmg, from) {
   }
 }
 function hpBarUpdate() {
-  // 全局 PVP：只显示血条，不再显示 PVP 区提示
-  hpWrap.hidden = !(pvpActive || pvp.hp < 100);
-  hpFill.style.width = Math.max(0, Math.min(100, pvp.hp)) + '%';
+  // 旧的顶部横条血条不再显示，改成物品栏上方的红星 + 饱食度
+  hpWrap.hidden = true;
   pvpChip.hidden = true;
 }
+
+// 10 颗红星（每颗 = 10 血）+ 右侧 10 颗饱食度
+const heartsRow = document.getElementById('heartsRow');
+const foodRow = document.getElementById('foodRow');
+const heartEls = [];
+const foodEls = [];
+if (heartsRow && foodRow) {
+  for (let i = 0; i < 10; i++) {
+    const h = document.createElement('span');
+    h.className = 'stat-heart';
+    h.innerHTML = '<i class="st-bg">★</i><i class="st-fg">★</i>';
+    heartsRow.appendChild(h);
+    heartEls.push(h);
+    const f = document.createElement('span');
+    f.className = 'stat-food';
+    f.innerHTML = '<i class="st-bg">🍗</i><i class="st-fg">🍗</i>';
+    foodRow.appendChild(f);
+    foodEls.push(f);
+  }
+}
+function statsUpdate() {
+  for (let i = 0; i < heartEls.length; i++) {
+    const f = Math.max(0, Math.min(1, (pvp.hp - i * 10) / 10));
+    heartEls[i].style.setProperty('--f', (f * 100).toFixed(0) + '%');
+  }
+  for (let i = 0; i < foodEls.length; i++) {
+    const f = Math.max(0, Math.min(1, (satiety - i * 10) / 10));
+    foodEls[i].style.setProperty('--f', (f * 100).toFixed(0) + '%');
+  }
+}
+statsUpdate();
 function resBadgeUpdate() {
   // 资源数量已由底部快捷栏显示，左上角小徽章不再需要（避免挡到时间按钮）
   resBadge.hidden = true;
@@ -4292,6 +4346,17 @@ setInterval(() => {
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   atkCd = Math.min(1, atkCd + 0.05 / ATK_CD_TIME);
   atkCdUpdate();
+  // 饱食度缓慢下降（约 4 分钟从满到空），空了就慢慢掉血
+  if (state.mode === 'first' && !sleepAnim) {
+    satiety = Math.max(0, satiety - 0.05 / 2.5);
+    if (satiety <= 0) {
+      starveT += 0.05;
+      if (starveT >= 3) { starveT = 0; pvpTakeHit(2, '饥饿'); }
+    } else {
+      starveT = 0;
+    }
+  }
+  statsUpdate();
   pvp.shake = Math.max(0, pvp.shake - 0.05);
   pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
   hurtFlashEl.style.opacity = String(pvp.hurtFlash * 0.6);
@@ -5065,6 +5130,7 @@ function advance(dt) {
       player.yaw = sleepAnim.yaw0;
       sleepAnim = null;
       fadeEl.style.opacity = '0';
+      satiety = 100;
       if (!progress.done.sleep) {
         progress.done.sleep = true;
         syncJournalUI();
@@ -5194,6 +5260,7 @@ function collectSave() {
     inv: { ...inv },
     swordCrafted,
     pickUpgraded,
+    satiety,
     player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch },
     broken,
     placed,
@@ -5216,9 +5283,13 @@ function applySave(s) {
   inv.torch = (s.inv && s.inv.torch) || 0;
   inv.plankfull = ((s.inv && s.inv.plankfull) || 0) + ((s.inv && s.inv.plank) || 0);
   inv.plankslab = (s.inv && s.inv.plankslab) || 0;
+  for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat']) inv[fk] = (s.inv && s.inv[fk]) || 0;
   slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
+  satiety = typeof s.satiety === 'number' ? Math.max(0, Math.min(100, s.satiety)) : 100;
+  starveT = 0;
+  statsUpdate();
   swordChip.hidden = !swordCrafted;
   if (curTool === 'sword' && !swordCrafted) setTool('hand');
   resBadgeUpdate();
@@ -5511,6 +5582,9 @@ window.__isle = {
   attackHit,
   attackSwing,
   get atkCd() { return atkCd; },
+  get satiety() { return satiety; },
+  setSatiety: (v) => { satiety = Math.max(0, Math.min(100, v)); statsUpdate(); },
+  statsUpdate,
   setAtkCd: (v) => { atkCd = v; atkCdUpdate(); },
   setLandscape,
   get landscape() { return { on: landscapeOn, rotated: landscapeRotated() }; },
