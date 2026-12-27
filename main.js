@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=33';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=33';
+import { mqttConnect, ntfyConnect } from './net.js?v=34';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=34';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3323,6 +3323,9 @@ const TOOL_DMG = {
   sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6, snow: 0.6, swamp: 0.5 },
 };
 let curTool = 'hand';
+// 攻击冷却：0 → 1 回满（约 1 秒）；回满时下一击伤害 ×2
+let atkCd = 1;
+const ATK_CD_TIME = 1.0;
 let swingAt = 0;
 let handDbg = null;
 // 挥砍动作进度：0 → 1 → 0（约 260ms）
@@ -4178,10 +4181,23 @@ function breakBlock(b) {
   }
   if (net.status === 'on') netSend({ t: 'block', key: b.key, hp: 0 });
 }
+const atkCdEl = document.getElementById('atkCd');
+const atkCdFillEl = document.getElementById('atkCdFill');
+function atkCdUpdate() {
+  if (!atkCdFillEl || !atkCdEl) return;
+  const p = Math.max(0, Math.min(1, atkCd));
+  atkCdFillEl.style.clipPath = 'inset(0 0 0 ' + ((1 - p) * 100).toFixed(1) + '%)';
+  atkCdEl.classList.toggle('ready', p >= 1);
+}
 function attackSwing() {
   if (pvp.cooldown > 0) return;
   pvp.cooldown = 0.45;
-  const dmg = curTool === 'sword' ? 26 : curTool === 'axe' ? 18 : curTool === 'pick' ? 12 : 6;
+  const baseDmg = curTool === 'sword' ? 26 : curTool === 'axe' ? 18 : curTool === 'pick' ? 12 : 6;
+  // 冷却回满时伤害加倍，出招后冷却清零
+  const charged = atkCd >= 0.999;
+  const dmg = charged ? baseDmg * 2 : baseDmg;
+  atkCd = 0;
+  atkCdUpdate();
   const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   let hitAny = false;
   for (const pr of net.peers.values()) {
@@ -4274,6 +4290,8 @@ setInterval(() => {
   targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null;
   pvpActive = state.mode === 'first';
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
+  atkCd = Math.min(1, atkCd + 0.05 / ATK_CD_TIME);
+  atkCdUpdate();
   pvp.shake = Math.max(0, pvp.shake - 0.05);
   pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
   hurtFlashEl.style.opacity = String(pvp.hurtFlash * 0.6);
@@ -5491,6 +5509,9 @@ window.__isle = {
   breakBlock: (i) => breakBlock(blocks[i]),
   pvpTakeHit,
   attackHit,
+  attackSwing,
+  get atkCd() { return atkCd; },
+  setAtkCd: (v) => { atkCd = v; atkCdUpdate(); },
   setLandscape,
   get landscape() { return { on: landscapeOn, rotated: landscapeRotated() }; },
   craftDo,
