@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=28';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=28';
+import { mqttConnect, ntfyConnect } from './net.js?v=29';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=29';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1904,6 +1904,7 @@ function groundAt(x, z) {
 
 // 水深：池塘可游泳，溪流只是浅水可以淌过去
 function waterDepthAt(x, z) {
+  if (state.world === 'mc') return 0;
   const g = groundAt(x, z);
   const px = (x - POND.x) / (POND.rx + 0.05);
   const pz = (z - POND.z) / (POND.rz + 0.05);
@@ -1924,17 +1925,48 @@ const FURNITURE = [
 ];
 
 function blocked(x, z) {
-  if (state.world === 'mc' && (Math.abs(x) > MC.half || Math.abs(z) > MC.half)) return true;
+  // 用“脚底实际高度”判定碰撞：跳起来后脚高于方块顶就能越过并站上去
+  const feet = player.ground + player.jumpY;
+  const h = BLOCK * 0.5 + PLAYER_R;
+  if (state.world === 'mc') {
+    if (Math.abs(x) > MC.half || Math.abs(z) > MC.half) return true;
+    // MC 世界：查方块网格（3×3 邻格）
+    const ix0 = Math.round(x / BLOCK), iz0 = Math.round(z / BLOCK);
+    const lo = Math.floor((feet + 0.06 - MC.baseY) / BLOCK) - 1;
+    const hi = Math.ceil((feet + 0.48 - MC.baseY) / BLOCK) + 1;
+    for (let ix = ix0 - 1; ix <= ix0 + 1; ix++) {
+      for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
+        for (let iy = lo; iy <= hi; iy++) {
+          const b = mcBlockAt(ix, iy, iz);
+          if (!b || !b.alive || b.mat === 'swampwater') continue;
+          if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) {
+            const top = b.y + BLOCK * 0.5, bot = b.y - BLOCK * 0.5;
+            if (top > feet + 0.06 && bot < feet + 0.48) return true;
+          }
+        }
+      }
+    }
+    // 岛上零散放的方块（火把/额外方块）
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (!b.alive || b.mat === 'torch') continue;
+      if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) {
+        const top = b.y + BLOCK * 0.5, bot = b.y - BLOCK * 0.5;
+        if (top > feet + 0.06 && bot < feet + 0.48) return true;
+      }
+    }
+    return false;
+  }
+  // ---- 浮空岛 ----
   const r = Math.hypot(x, z);
   if (r > ISLE_R - 0.35) return true;
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (!b.alive || b.mat === 'torch') continue;
-    const h = BLOCK * 0.5 + PLAYER_R;
     if (Math.abs(x - b.x) < h && Math.abs(z - b.z) < h) {
       const top = b.y + BLOCK * 0.5;
       const bot = b.y - BLOCK * 0.5;
-      if (top > player.ground + 0.06 && bot < player.ground + 0.48) return true;
+      if (top > feet + 0.06 && bot < feet + 0.48) return true;
     }
   }
   for (let i = 0; i < COLLIDERS.length; i++) {
@@ -2825,7 +2857,7 @@ function netHandleMessage(topic, payload) {
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
   } else if (msg.t === 'block') {
-    const b = blockByKey(msg.key);
+    const b = blockByKeyAny(msg.key);
     if (!b) return;
     if (msg.hp <= 0) {
       if (b.alive) spawnShards(b, 10);
@@ -2839,6 +2871,13 @@ function netHandleMessage(topic, payload) {
     if (b.mc) mcDirty = true;
   } else if (msg.t === 'place') {
     if (!msg.mat || !BLOCK_MATS[msg.mat]) return;
+    if (state.world === 'mc' && msg.mat !== 'torch' && Math.abs(msg.x) <= MC.half + BLOCK && Math.abs(msg.z) <= MC.half + BLOCK && msg.y > MC.baseY - BLOCK) {
+      const q = mcBlockAt(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK));
+      if (q && q.alive) return;
+      mcPush(Math.round(msg.x / BLOCK), Math.round((msg.y - MC.baseY) / BLOCK - 0.5), Math.round(msg.z / BLOCK), msg.mat, false);
+      mcDirty = true;
+      return;
+    }
     if (blockByKey(blockKey(msg.x, msg.y, msg.z))) return;
     pushBlock({ x: msg.x, y: msg.y, z: msg.z, mat: msg.mat, hp: BLOCK_MATS[msg.mat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
   } else if (msg.t === 'hit') {
@@ -3072,6 +3111,10 @@ const BLOCK_MATS = {
   moss: { color: '#5f9c50', hp: 2, tool: null, drop: 'stone', label: '苔石', place: true },
   dirt: { color: '#7a5a3f', hp: 2, tool: null, drop: null, label: '泥土', place: false },
   leaf: { color: '#3f7a3a', hp: 1, tool: null, drop: null, label: '树叶', place: false },
+  snow: { color: '#eef3f8', hp: 2, tool: null, drop: null, label: '雪块', place: false },
+  swamp: { color: '#4c5a3c', hp: 2, tool: null, drop: null, label: '泥地', place: false },
+  swampwater: { color: '#2f6f7a', hp: -1, tool: null, drop: null, label: '水', place: false },
+  bedrock: { color: '#3a3a3e', hp: -1, tool: null, drop: null, label: '基岩', place: false },
   plank: { color: '#a97c50', hp: 2, tool: 'axe', drop: 'wood', label: '木板', place: true },
   torch: { color: '#ffb85e', hp: 1, tool: null, drop: 'torch', label: '火把', place: true },
   pillar: { color: '#a89f92', hp: -1, tool: null, drop: null, label: '', place: false },
@@ -3267,10 +3310,10 @@ if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest
 const shards = [];
 const TOOL_NAMES = { hand: '空手', pick: '镐子', axe: '斧头', sword: '木剑', build: '方块' };
 const TOOL_DMG = {
-  hand: { stone: 0.34, ore: 0.2, wood: 0.34, moss: 0.5, dirt: 0.7, leaf: 0.9 },
-  pick: { stone: 1, ore: 1, wood: 0.4, moss: 1, dirt: 1, leaf: 1 },
-  axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8, dirt: 1, leaf: 1.3 },
-  sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6 },
+  hand: { stone: 0.34, ore: 0.2, wood: 0.34, moss: 0.5, dirt: 0.7, leaf: 0.9, snow: 0.7, swamp: 0.6 },
+  pick: { stone: 1, ore: 1, wood: 0.4, moss: 1, dirt: 1, leaf: 1, snow: 1, swamp: 1 },
+  axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8, dirt: 1, leaf: 1.3, snow: 0.8, swamp: 1.2 },
+  sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6, snow: 0.6, swamp: 0.5 },
 };
 let curTool = 'hand';
 let swingAt = 0;
@@ -3347,6 +3390,19 @@ function blockKey(x, y, z) {
 const blockIndexByKey = new Map();
 function blockByKey(key) {
   return blockIndexByKey.get(key) || null;
+}
+// 同时在岛屿方块表和 MC 网格里按键找方块
+function blockByKeyAny(key) {
+  const b = blockByKey(key);
+  if (b) return b;
+  try {
+    const p = key.split(',');
+    if (p.length === 3) {
+      const x = parseFloat(p[0]), y = parseFloat(p[1]), z = parseFloat(p[2]);
+      return mcBlockAt(Math.round(x / BLOCK), Math.round((y - MC.baseY) / BLOCK - 0.5), Math.round(z / BLOCK));
+    }
+  } catch (err) { /* ignore */ }
+  return null;
 }
 function pushBlock(b, dynamic) {
   b.key = blockKey(b.x, b.y, b.z);
@@ -3452,11 +3508,12 @@ function placeBlocks() {
 }
 placeBlocks();
 
-/* ---------- 我的世界（方块世界） ---------- */
-const MC = { baseY: 34, N: 21, half: 2.94, built: false };
+/* ---------- 我的世界（方块世界 · 95×95 大地图，含丛林/沼泽/雪地/山地） ---------- */
+const MC = { baseY: 34, N: 95, half: 13.3, built: false };
 MC.half = (MC.N * BLOCK) / 2;
 let mcMesh = null;
 let mcDirty = false;
+let mcBuildMs = 0;
 const mcByKey = new Map();
 function mcKeyOf(ix, iy, iz) { return ix + ',' + iy + ',' + iz; }
 function mcBlockAt(ix, iy, iz) { return mcByKey.get(mcKeyOf(ix, iy, iz)) || null; }
@@ -3465,30 +3522,54 @@ function mcPush(ix, iy, iz, mat, onlyEmpty) {
   const old = mcByKey.get(key);
   if (old && old.alive && onlyEmpty) return old;
   const x = ix * BLOCK, z = iz * BLOCK, y = MC.baseY + (iy + 0.5) * BLOCK;
-  let b = old || blockByKey(blockKey(x, y, z));
+  let b = old;
   if (!b) {
-    b = { x, y, z, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0 };
-    pushBlock(b, true);
+    b = { x, y, z, mat, hp: BLOCK_MATS[mat].hp, dmg: 0, alive: true, respawnAt: 0, mc: true };
+    mcByKey.set(key, b);
   }
   b.mat = mat;
   b.hp = BLOCK_MATS[mat].hp;
   b.dmg = 0;
   b.alive = true;
   b.respawnAt = 0;
-  b.mc = true;
   b.mcix = ix; b.mciy = iy; b.mciz = iz;
-  mcByKey.set(key, b);
   return b;
+}
+function mcBiomeAt(ix, iz) {
+  if (Math.abs(ix) <= 3 && Math.abs(iz) <= 3) return 'meadow';
+  if (ix >= 9 && iz >= 8) return 'jungle';     // 东北：丛林
+  if (ix <= -9 && iz >= 2) return 'swamp';     // 西北：沼泽
+  if (ix >= 8 && iz <= -8) return 'snow';      // 东南：雪地
+  if (ix <= -8 && iz <= -6) return 'mountain'; // 西南：山地
+  return 'meadow';
+}
+function mcWaterAt(ix, iz) {
+  if (mcBiomeAt(ix, iz) !== 'swamp') return false;
+  return Math.sin(ix * 0.45 + 1.2) + Math.cos(iz * 0.5 - 0.4) > 1.05;
 }
 function mcHeightAt(ix, iz) {
   if (Math.abs(ix) <= 2 && Math.abs(iz) <= 2) return 2; // 出生平台
-  let h = 2;
-  h += Math.round(1.2 + 1.2 * Math.sin(ix * 0.55 + 0.7) * Math.cos(iz * 0.5 - 0.3));
-  const dh = Math.hypot(ix - 5, iz + 4);
-  if (dh < 3.5) h += Math.round((3.5 - dh) * 0.9);
-  const dh2 = Math.hypot(ix + 5, iz + 5);
-  if (dh2 < 3) h += Math.round((3 - dh2) * 0.8);
-  return Math.max(1, Math.min(6, h));
+  const bio = mcBiomeAt(ix, iz);
+  const n1 = Math.sin(ix * 0.23 + 1.7) * Math.cos(iz * 0.21 - 0.6);
+  const n2 = Math.sin(ix * 0.11 - 2.1) * Math.sin(iz * 0.13 + 0.9);
+  let h;
+  if (bio === 'swamp') h = 2;
+  else if (bio === 'snow') h = Math.round(3 + n1 * 1.6 + n2 * 1.8);
+  else if (bio === 'jungle') h = Math.round(3 + n1 * 1.4 + n2 * 0.6);
+  else if (bio === 'mountain') h = Math.round(4 + n1 * 2.2 + n2 * 3.2 + Math.max(0, (-ix - iz) * 0.05));
+  else h = Math.round(2 + n1 * 1.2 + n2 * 0.8);
+  h = Math.max(2, Math.min(12, h));
+  // 出生平台周围做成台阶，避免一走出去就是一堵墙
+  const d = Math.max(Math.abs(ix), Math.abs(iz));
+  if (d <= 5) h = Math.min(h, 2 + (d - 2));
+  return h;
+}
+function mcSurfaceAt(ix, iz, h) {
+  const bio = mcBiomeAt(ix, iz);
+  if (bio === 'snow') return 'snow';
+  if (bio === 'swamp') return mcWaterAt(ix, iz) ? 'swampwater' : 'swamp';
+  if (bio === 'mountain') return h >= 9 ? 'snow' : (h >= 5 ? 'stone' : 'moss');
+  return 'moss';
 }
 function buildMcWorld() {
   if (MC.built) return;
@@ -3498,38 +3579,69 @@ function buildMcWorld() {
   for (let ix = -R; ix <= R; ix++) {
     for (let iz = -R; iz <= R; iz++) {
       const h = mcHeightAt(ix, iz);
+      const bio = mcBiomeAt(ix, iz);
+      const surf = mcSurfaceAt(ix, iz, h);
       for (let iy = 0; iy < h; iy++) {
-        let mat = 'stone';
-        if (iy === h - 1) mat = 'moss';
-        else if (iy === h - 2) mat = 'dirt';
-        else if (rnd() < 0.08) mat = 'ore';
+        let mat;
+        if (iy === 0) mat = 'bedrock'; // 底层基岩：挖不动，防止挖穿掉进虚空
+        else if (iy === h - 1) mat = surf;
+        else if (iy === h - 2) mat = (bio === 'mountain' && h > 5) ? 'stone' : (bio === 'swamp' ? 'swamp' : 'dirt');
+        else mat = rnd() < 0.08 ? 'ore' : 'stone';
         mcPush(ix, iy, iz, mat, false);
       }
     }
   }
-  // 几棵树
-  const trees = [[-4, 2], [4, 2], [-4, -4], [5, 5]];
-  for (const [tx, tz] of trees) {
-    let baseH = 1;
-    for (let ax = tx - 1; ax <= tx + 1; ax++) for (let az = tz - 1; az <= tz + 1; az++) baseH = Math.max(baseH, mcHeightAt(ax, az));
-    const trunkH = 3;
-    for (let k = 0; k < trunkH; k++) mcPush(tx, baseH + k, tz, 'wood', false);
-    for (let ax = tx - 1; ax <= tx + 1; ax++) for (let az = tz - 1; az <= tz + 1; az++) {
-      if (!(ax === tx && az === tz)) mcPush(ax, baseH + trunkH, az, 'leaf', true);
-      if (Math.abs(ax - tx) + Math.abs(az - tz) <= 1) mcPush(ax, baseH + trunkH + 1, az, 'leaf', true);
+  // 树：按地形种类撒
+  function tree(tx, tz, trunkH, canopyR, layers) {
+    if (Math.abs(tx) > R - 2 || Math.abs(tz) > R - 2) return;
+    if (mcWaterAt(tx, tz)) return;
+    const h0 = mcHeightAt(tx, tz);
+    for (let k = 0; k < trunkH; k++) mcPush(tx, h0 + k, tz, 'wood', false);
+    for (let ly = 0; ly < layers; ly++) {
+      const r = ly === 0 ? canopyR : Math.max(1, canopyR - ly);
+      for (let ax = tx - r; ax <= tx + r; ax++) for (let az = tz - r; az <= tz + r; az++) {
+        if (Math.abs(ax - tx) + Math.abs(az - tz) > r + (r > 1 ? 1 : 0)) continue;
+        if (ly === 0 && ax === tx && az === tz) continue;
+        mcPush(ax, h0 + trunkH - 1 + ly, az, 'leaf', true);
+      }
     }
-    mcPush(tx, baseH + trunkH + 2, tz, 'leaf', true);
+    mcPush(tx, h0 + trunkH + layers - 1, tz, 'leaf', true);
   }
+  // 丛林：高大密林（东北）
+  const jr = rng(7001);
+  for (let k = 0; k < 26; k++) {
+    const tx = 9 + Math.floor(jr() * 36), tz = 8 + Math.floor(jr() * 36);
+    tree(tx, tz, 5 + Math.floor(jr() * 3), 2, 3);
+  }
+  // 沼泽：矮小树（西北）
+  const sr = rng(7002);
+  for (let k = 0; k < 16; k++) {
+    const tx = -45 + Math.floor(sr() * 36), tz = 2 + Math.floor(sr() * 42);
+    tree(tx, tz, 3, 2, 1);
+  }
+  // 雪地：松树（东南）
+  const nr = rng(7003);
+  for (let k = 0; k < 14; k++) {
+    const tx = 8 + Math.floor(nr() * 37), tz = -45 + Math.floor(nr() * 37);
+    tree(tx, tz, 3 + (k % 2), 1, 3);
+  }
+  // 草地 / 山地：零散几棵
+  const mr = rng(7004);
+  const spots = [[-4, 2], [4, 2], [-4, -4], [4, -4], [-6, 0], [0, 6], [6, 0], [0, -6], [-20, 0], [20, -2], [-22, -20], [-30, -12]];
+  for (const [tx, tz] of spots) tree(tx + Math.floor(mr() * 3) - 1, tz + Math.floor(mr() * 3) - 1, 3 + (Math.floor(mr() * 5) === 0 ? 1 : 0), 2, 2);
   mcDirty = true;
 }
 // 合并成一个网格（只画可见面，带方向明暗，像素方块感）
 function mcRebuildMesh() {
   mcDirty = false;
+  const t0 = performance.now();
   const CELL = BLOCK;
   const b = miniBuilder(9001);
   const COLORS = {
     stone: hex('#8f887e'), ore: hex('#c9a24b'), moss: hex('#5f9c50'),
     dirt: hex('#7a5a3f'), wood: hex('#7a5638'), leaf: hex('#3e7a3a'),
+    snow: hex('#eef3f8'), swamp: hex('#4c5a3c'), swampwater: hex('#2f6f7a'),
+    bedrock: hex('#3a3a3e'), plank: hex('#a97c50'), torch: hex('#ffb85e'),
   };
   const dirs = [
     [0, 1, 0, 1.0], [0, -1, 0, 0.55],
@@ -3544,6 +3656,7 @@ function mcRebuildMesh() {
     const base = COLORS[blk.mat] || COLORS.stone;
     const ref = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     for (const [dx, dy, dz, f] of dirs) {
+      if (iy === 0 && dy === -1) continue; // 最底层朝下的面永远看不到
       const nb = mcBlockAt(ix + dx, iy + dy, iz + dz);
       if (nb && nb.alive) continue;
       const col = [base[0] * f, base[1] * f, base[2] * f];
@@ -3558,12 +3671,18 @@ function mcRebuildMesh() {
   const mesh = b.done();
   if (mcMesh) { try { gl.deleteBuffer(mcMesh.buf); } catch (err) { /* ignore */ } }
   mcMesh = uploadRaw(mesh);
+  mcBuildMs = Math.round(performance.now() - t0);
 }
+let menuWorld = 'isle'; // 主界面里选中的游戏（点存档「开始」后才真正进入）
 function renderGameCards() {
   const a = document.getElementById('gameIsleBtn');
   const b = document.getElementById('gameMcBtn');
-  if (a) a.classList.toggle('on', state.world === 'isle');
-  if (b) b.classList.toggle('on', state.world === 'mc');
+  if (a) a.classList.toggle('on', menuWorld === 'isle');
+  if (b) b.classList.toggle('on', menuWorld === 'mc');
+}
+function selectGame(w) {
+  menuWorld = w === 'mc' ? 'mc' : 'isle';
+  renderGameCards();
 }
 function setWorld(w, quiet) {
   w = w === 'mc' ? 'mc' : 'isle';
@@ -3593,6 +3712,24 @@ function setWorld(w, quiet) {
 // 脚下的最高方块顶（用于落地和站在方块上）
 function blocksTopUnder(x, z, feet) {
   let top = -Infinity;
+  if (state.world === 'mc') {
+    const ix0 = Math.round(x / BLOCK), iz0 = Math.round(z / BLOCK);
+    const lo = Math.floor((feet - 0.4 - MC.baseY) / BLOCK) - 1;
+    const hi = Math.ceil((feet + 0.5 - MC.baseY) / BLOCK) + 1;
+    for (let ix = ix0 - 1; ix <= ix0 + 1; ix++) {
+      if (Math.abs(x - ix * BLOCK) >= BLOCK * 0.5 - 0.03) continue;
+      for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
+        if (Math.abs(z - iz * BLOCK) >= BLOCK * 0.5 - 0.03) continue;
+        for (let iy = lo; iy <= hi; iy++) {
+          const b = mcBlockAt(ix, iy, iz);
+          if (!b || !b.alive || b.mat === 'swampwater') continue;
+          const t = b.y + BLOCK * 0.5;
+          const bot = b.y - BLOCK * 0.5;
+          if (feet < t + 0.4 && feet + 0.5 > bot + 0.06) top = Math.max(top, t);
+        }
+      }
+    }
+  }
   for (const b of blocks) {
     if (!b.alive || b.mat === 'torch') continue;
     if (Math.abs(x - b.x) < BLOCK * 0.5 - 0.03 && Math.abs(z - b.z) < BLOCK * 0.5 - 0.03) {
@@ -3606,6 +3743,23 @@ function blocksTopUnder(x, z, feet) {
 // 头顶撞到的方块底（起跳碰头）
 function blockBottomAbove(x, z, head) {
   let bot = Infinity;
+  if (state.world === 'mc') {
+    const ix0 = Math.round(x / BLOCK), iz0 = Math.round(z / BLOCK);
+    const lo = Math.floor((head - 0.5 - MC.baseY) / BLOCK) - 1;
+    const hi = Math.ceil((head + 0.05 - MC.baseY) / BLOCK) + 1;
+    for (let ix = ix0 - 1; ix <= ix0 + 1; ix++) {
+      if (Math.abs(x - ix * BLOCK) >= BLOCK * 0.5 - 0.03) continue;
+      for (let iz = iz0 - 1; iz <= iz0 + 1; iz++) {
+        if (Math.abs(z - iz * BLOCK) >= BLOCK * 0.5 - 0.03) continue;
+        for (let iy = lo; iy <= hi; iy++) {
+          const b = mcBlockAt(ix, iy, iz);
+          if (!b || !b.alive || b.mat === 'swampwater') continue;
+          const bb = b.y - BLOCK * 0.5;
+          if (bb < head + 0.02 && bb > head - 0.5) bot = Math.min(bot, bb);
+        }
+      }
+    }
+  }
   for (const b of blocks) {
     if (!b.alive || b.mat === 'torch') continue;
     if (Math.abs(x - b.x) < BLOCK * 0.5 - 0.03 && Math.abs(z - b.z) < BLOCK * 0.5 - 0.03) {
@@ -3619,15 +3773,49 @@ let lastGhostT = 0;
 // 其他玩家脚下站立用的方块顶（站上方块时幽灵小人不会陷进去）
 function ghostTopUnder(x, z) {
   let top = -Infinity;
+  const tg = groundAt(x, z);
+  if (state.world === 'mc') {
+    const ix = Math.round(x / BLOCK), iz = Math.round(z / BLOCK);
+    if (Math.abs(x - ix * BLOCK) < BLOCK * 0.5 && Math.abs(z - iz * BLOCK) < BLOCK * 0.5) {
+      for (let iy = 1; iy >= 0; iy--) {
+        const b = mcBlockAt(ix, iy, iz);
+        if (b && b.alive && b.mat !== 'swampwater') { top = Math.max(top, b.y + BLOCK * 0.5); break; }
+      }
+    }
+  }
   for (const b of blocks) {
     if (!b.alive || b.mat === 'torch') continue;
     if (Math.abs(x - b.x) < BLOCK * 0.5 && Math.abs(z - b.z) < BLOCK * 0.5) {
       const t = b.y + BLOCK * 0.5;
-      const tg = groundAt(x, z);
       if (t > top && t >= tg - 0.05 && t - tg < 0.95) top = t;
     }
   }
   return top;
+}
+// MC 世界用体素 DDA 射线（只经过格子，速度很快）
+function mcRaycast(p0, d, maxDist) {
+  let ix = Math.round(p0[0] / BLOCK), iz = Math.round(p0[2] / BLOCK);
+  let iy = Math.round((p0[1] - MC.baseY) / BLOCK - 0.5);
+  const sx = d[0] > 1e-9 ? 1 : d[0] < -1e-9 ? -1 : 0;
+  const sy = d[1] > 1e-9 ? 1 : d[1] < -1e-9 ? -1 : 0;
+  const sz = d[2] > 1e-9 ? 1 : d[2] < -1e-9 ? -1 : 0;
+  const adx = Math.abs(d[0]), ady = Math.abs(d[1]), adz = Math.abs(d[2]);
+  const tdx = adx > 1e-9 ? BLOCK / adx : Infinity;
+  const tdy = ady > 1e-9 ? BLOCK / ady : Infinity;
+  const tdz = adz > 1e-9 ? BLOCK / adz : Infinity;
+  let tmx = sx !== 0 ? ((ix + 0.5 * sx) * BLOCK - p0[0]) / d[0] : Infinity;
+  let tmy = sy !== 0 ? (MC.baseY + (iy + 0.5 + 0.5 * sy) * BLOCK - p0[1]) / d[1] : Infinity;
+  let tmz = sz !== 0 ? ((iz + 0.5 * sz) * BLOCK - p0[2]) / d[2] : Infinity;
+  let tt = 0;
+  for (let i = 0; i < 30; i++) {
+    const b = mcBlockAt(ix, iy, iz);
+    if (b && b.alive && b.mat !== 'swampwater' && BLOCK_MATS[b.mat] && BLOCK_MATS[b.mat].hp > 0) return { b, t: tt };
+    if (tmx < tmy && tmx < tmz) { tt = tmx; tmx += tdx; ix += sx; }
+    else if (tmy < tmz) { tt = tmy; tmy += tdy; iy += sy; }
+    else { tt = tmz; tmz += tdz; iz += sz; }
+    if (tt > maxDist) break;
+  }
+  return null;
 }
 function rayTargetBlock() {
   const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
@@ -3635,6 +3823,11 @@ function rayTargetBlock() {
   const p0 = [player.x, player.ground + EYE + player.jumpY, player.z];
   const half = BLOCK * 0.5 * 0.99;
   let best = null, bestT = 1.8;
+  if (state.world === 'mc') {
+    const hit = mcRaycast(p0, d, 1.8);
+    if (hit) { best = hit.b; bestT = hit.t; }
+  }
+  // 岛上/零散放置的方块（数组里只有少量）
   for (const b of blocks) {
     if (!b.alive) continue;
     let tmin = 0, tmax = 1e9;
@@ -3646,7 +3839,7 @@ function rayTargetBlock() {
       } else {
         let t1 = (lo - p0[a]) / d[a];
         let t2 = (hi - p0[a]) / d[a];
-        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+        if (t1 > t2) { const tq = t1; t1 = t2; t2 = tq; }
         tmin = Math.max(tmin, t1);
         tmax = Math.min(tmax, t2);
         if (tmin > tmax) break;
@@ -3675,13 +3868,14 @@ function buildPlaceTarget() {
   const gx = Math.round((player.x + fx * 1.15) / BLOCK) * BLOCK;
   const gz = Math.round((player.z + fz * 1.15) / BLOCK) * BLOCK;
   if (state.world === 'mc') {
+    const gix = Math.round(gx / BLOCK), giz = Math.round(gz / BLOCK);
     let topY = -Infinity;
-    for (const q of mcByKey.values()) {
-      if (!q.alive) continue;
-      if (Math.abs(q.x - gx) < BLOCK * 0.5 && Math.abs(q.z - gz) < BLOCK * 0.5) topY = Math.max(topY, q.y + BLOCK * 0.5);
+    for (let iy = 24; iy >= 0; iy--) {
+      const q = mcBlockAt(gix, iy, giz);
+      if (q && q.alive && q.mat !== 'swampwater') { topY = q.y + BLOCK * 0.5; break; }
     }
     if (topY === -Infinity) topY = MC.baseY;
-    return { x: gx, y: topY + BLOCK * 0.5, z: gz };
+    return { x: gix * BLOCK, y: topY + BLOCK * 0.5, z: giz * BLOCK };
   }
   const gy = Math.round((terrainY(gx, gz) + BLOCK * 0.5 + 0.02) / BLOCK) * BLOCK;
   return { x: gx, y: gy, z: gz };
@@ -3694,14 +3888,26 @@ function tryPlace() {
   if (invCount(cost) <= 0) { toast('材料不足'); return; }
   const pt = buildPlaceTarget();
   if (Math.hypot(pt.x - player.x, pt.z - player.z) < 0.5) { toast('这里太近了'); return; }
-  if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4) { toast('离边缘太近了'); return; }
-  if (blockByKey(blockKey(pt.x, pt.y, pt.z))) { toast('这里已经有方块了'); return; }
+  const inMc = state.world === 'mc';
+  if (inMc) {
+    if (Math.abs(pt.x) > MC.half || Math.abs(pt.z) > MC.half) { toast('超出世界边界了'); return; }
+  } else if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4) { toast('离边缘太近了'); return; }
+  const occ = blockByKey(blockKey(pt.x, pt.y, pt.z));
+  const occMc = inMc ? mcBlockAt(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK)) : null;
+  if ((occ && occ.alive) || (occMc && occMc.alive)) { toast('这里已经有方块了'); return; }
   const below = blockByKey(blockKey(pt.x, pt.y - BLOCK, pt.z));
-  const onGround = state.world !== 'mc' && Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
-  if (!below && !onGround) { toast('需要支撑，先放下面的方块'); return; }
+  const belowMc = inMc ? mcBlockAt(Math.round(pt.x / BLOCK), Math.round((pt.y - BLOCK - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK)) : null;
+  const onGround = !inMc && Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.02)) < BLOCK * 0.4;
+  if (!(below && below.alive) && !(belowMc && belowMc.alive) && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   invTake(cost, 1);
   swingAt = performance.now();
-  pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
+  if (inMc && buildMat !== 'torch') {
+    // 放进 MC 网格（合并网格渲染）
+    mcPush(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK), buildMat, false);
+    mcDirty = true;
+  } else {
+    pushBlock({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat, hp: BLOCK_MATS[buildMat].hp, dmg: 0, alive: true, respawnAt: 0 }, true);
+  }
   sfx('place');
   spawnShards({ x: pt.x, y: pt.y, z: pt.z, mat: buildMat }, 4);
   resBadgeUpdate();
@@ -4771,8 +4977,9 @@ if (soundBtn) {
 {
   const gi = document.getElementById('gameIsleBtn');
   const gm = document.getElementById('gameMcBtn');
-  if (gi) gi.addEventListener('click', () => setWorld('isle'));
-  if (gm) gm.addEventListener('click', () => setWorld('mc'));
+  // 点游戏卡片只切换选中（仅高亮），不进入游戏；要进游戏去点下面存档的「开始」
+  if (gi) gi.addEventListener('click', () => selectGame('isle'));
+  if (gm) gm.addEventListener('click', () => selectGame('mc'));
 }
 
 function genPlayerId() {
@@ -4785,7 +4992,7 @@ function collectSave() {
   for (const b of blocks) {
     if (!b.key || b.mat === 'pillar' || b.mc) continue;
     if (b.dynamic) {
-      if (b.alive) placed.push({ x: b.x, y: b.y, z: b.z, mat: b.mat });
+      if (b.alive && b.y < 20) placed.push({ x: b.x, y: b.y, z: b.z, mat: b.mat });
     } else if (!b.alive) {
       broken.push(b.key);
     }
@@ -4811,7 +5018,6 @@ function collectSave() {
 }
 
 function applySave(s) {
-  if ((s.world === 'mc' || s.world === 'isle') && state.world !== s.world) setWorld(s.world, true);
   // 花与成就进度
   const n = Math.max(0, flowerMeshes.length);
   for (let i = 0; i < progress.flowers.length; i++) progress.flowers[i] = Array.isArray(s.flowers) ? s.flowers[i] === true : false;
@@ -4894,6 +5100,7 @@ async function loadSlot(i) {
   const s = await myStore.get(slotKey(i));
   if (!s || typeof s !== 'object') { toast('存档 ' + (i + 1) + ' 是空的'); return; }
   applySave(s);
+  if (menuWorld !== state.world || (s.world && s.world !== state.world)) setWorld(menuWorld, true);
   activeSlot = i;
   if (s.name && !profile.bound) {
     profile.name = s.name;
@@ -4963,6 +5170,8 @@ async function renderSlots() {
 }
 
 function openMenu() {
+  menuWorld = state.world;
+  renderGameCards();
   renderProfileUI();
   renderSlots();
   menuEl.hidden = false;
@@ -5124,7 +5333,15 @@ window.__isle = {
   setCtrlMode,
   setWorld,
   get world() { return state.world; },
-  get mcInfo() { return { built: MC.built, half: MC.half, count: mcByKey.size, mesh: mcMesh ? mcMesh.count : 0 }; },
+  get mcInfo() { return { built: MC.built, half: MC.half, count: mcByKey.size, mesh: mcMesh ? mcMesh.count : 0, buildMs: mcBuildMs }; },
+  mcAt: (x, y, z) => {
+    const ix = Math.round(x / BLOCK), iz = Math.round(z / BLOCK);
+    const iy = Math.round((y - MC.baseY) / BLOCK - 0.5);
+    const b = mcBlockAt(ix, iy, iz);
+    return b ? { mat: b.mat, alive: b.alive, hp: b.hp } : null;
+  },
+  mcBiomeAt,
+  mcHeightAt,
   get ctrlMode() { return ctrlMode; },
   mcTap,
   get bagOpen() { return !bagPanel.hidden; },
