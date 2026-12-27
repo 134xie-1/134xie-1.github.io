@@ -976,7 +976,7 @@ body.immersive .sheet {
 .tool-bar {
   position: absolute;
   left: calc(20px + var(--s-left));
-  bottom: calc(156px + var(--s-bottom));
+  bottom: calc(224px + var(--s-bottom));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1007,8 +1007,8 @@ body.immersive .sheet {
 .tool-chip:active { transform: scale(0.93); }
 
 @media (orientation: landscape) {
-  .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(162px + var(--s-bottom)); }
-  .tool-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+  .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(148px + var(--s-bottom)); gap: 6px; }
+  .tool-chip { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
 }
 
 /* ---------- 放置方块 / 合成 ---------- */
@@ -1271,8 +1271,8 @@ body.landscape .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px;
 body.landscape .jump-btn { width: 56px; height: 56px; right: calc(16px + var(--s-right)); bottom: calc(56px + var(--s-bottom)); font-size: 15px; }
 body.landscape .interact-btn { bottom: calc(92px + var(--s-bottom)); }
 body.landscape .flower-badge { right: calc(14px + var(--s-right)); bottom: calc(196px + var(--s-bottom)); }
-body.landscape .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(162px + var(--s-bottom)); }
-body.landscape .tool-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+body.landscape .tool-bar { left: calc(12px + var(--s-left)); bottom: calc(148px + var(--s-bottom)); gap: 6px; }
+body.landscape .tool-chip { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
 body.landscape .block-bar { right: calc(14px + var(--s-right)); bottom: calc(110px + var(--s-bottom)); }
 body.landscape .block-chip { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
 

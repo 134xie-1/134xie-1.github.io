@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=20';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=20';
+import { mqttConnect, ntfyConnect } from './net.js?v=21';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=21';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3085,6 +3085,7 @@ const TOOL_DMG = {
 };
 let curTool = 'hand';
 let swingAt = 0;
+let handDbg = null;
 let buildMat = 'stone';
 let pickUpgraded = false;
 let swordCrafted = false;
@@ -3215,9 +3216,9 @@ function makeToolMesh(kind) {
 }
 // 每种工具的握持参数：gripZ = 握点在工具本地 z 轴的偏移，scale = 显示大小
 const TOOL_HOLD = {
-  pick: { gripZ: -0.03, scale: 0.95 },
-  axe: { gripZ: -0.03, scale: 0.95 },
-  sword: { gripZ: -0.07, scale: 0.92 },
+  pick: { gripZ: -0.03, scale: 0.66 },
+  axe: { gripZ: -0.03, scale: 0.66 },
+  sword: { gripZ: -0.07, scale: 0.62 },
 };
 const toolMeshes = {
   pick: uploadRaw(makeToolMesh('pick')),
@@ -3705,6 +3706,7 @@ async function boot() {
   renderProfileUI();
   setMode('orbit');
   requestAnimationFrame(frame);
+  invUIUpdate();
   // 启动动画：先播 1.5 秒，再淡出并弹出主界面
   const splash = document.getElementById('splash');
   if (splash) {
@@ -4018,6 +4020,7 @@ function render(time) {
 
   // 第一人称：屏幕下方伸出的一双手臂（走路时随步伐轻摆），右手拿工具
   let handTip = null;
+  handDbg = null;
   if (fp) {
     const cp = Math.cos(player.pitch);
     const sp = Math.sin(player.pitch);
@@ -4078,9 +4081,11 @@ function render(time) {
       const palmY = h.py - h.F[1] * 0.06;
       const palmZ = h.pz - h.F[2] * 0.06;
       // 工具轴：向上为主，略朝前、略向屏幕中央
-      let zx = h.U[0] * 0.86 + h.F[0] * 0.46 - h.R[0] * 0.20;
-      let zy = h.U[1] * 0.86 + h.F[1] * 0.46 - h.R[1] * 0.20;
-      let zz = h.U[2] * 0.86 + h.F[2] * 0.46 - h.R[2] * 0.20;
+      // 注意：手臂基的 U 轴是朝下的（z × x），这里取反得到真正的世界“上”
+      const upX = -h.U[0], upY = -h.U[1], upZ = -h.U[2];
+      let zx = upX * 0.88 + h.F[0] * 0.42 - h.R[0] * 0.10;
+      let zy = upY * 0.88 + h.F[1] * 0.42 - h.R[1] * 0.10;
+      let zz = upZ * 0.88 + h.F[2] * 0.42 - h.R[2] * 0.10;
       const zl = Math.hypot(zx, zy, zz) || 1;
       zx /= zl; zy /= zl; zz /= zl;
       // 工具 x 轴：右手方向在工具轴垂直平面上的投影
@@ -4090,10 +4095,10 @@ function render(time) {
       let xz = h.R[2] - zz * dR;
       const xl = Math.hypot(xx, xy, xz) || 1;
       xx /= xl; xy /= xl; xz /= xl;
-      // 工具 y 轴 = z × x，大体朝向玩家（工具的正脸对着屏幕）
-      let yx = zy * xz - zz * xy;
-      let yy = zz * xx - zx * xz;
-      let yz = zx * xy - zy * xx;
+      // 工具 y 轴 = x × z，朝向玩家（工具正脸对着屏幕）
+      let yx = xy * zz - xz * zy;
+      let yy = xz * zx - xx * zz;
+      let yz = xx * zy - xy * zx;
       const yl = Math.hypot(yx, yy, yz) || 1;
       yx /= yl; yy /= yl; yz /= yl;
       // 挥动：240ms 内绕 x 轴把工具尖往前方劈下
@@ -4122,6 +4127,7 @@ function render(time) {
         zx2 * sc2, zy2 * sc2, zz2 * sc2, 0,
         tx, ty, tz, 1,
       ]);
+      handDbg = { z: [zx2, zy2, zz2], y: [yx2, yy2, yz2], x: [xx, xy, xz], p: [tx, ty, tz], palm: [palmX, palmY, palmZ] };
       drawMesh(toolMeshes[curTool], tm, {});
     }
   }
@@ -4690,6 +4696,7 @@ window.__isle = {
   get inv() { return { ...inv }; },
   get pvpState() { return { hp: pvp.hp, active: pvpActive }; },
   get curTool() { return curTool; },
+  get handDbg() { return handDbg; },
   get toolMeshKeys() { return Object.keys(toolMeshes); },
   setTool,
   mineSwing,
