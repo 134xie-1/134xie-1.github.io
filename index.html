@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=37">
+  <link rel="stylesheet" href="./style.css?v=38">
 </head>
 <body>
   <div id="app">
@@ -75,6 +75,8 @@
       </div>
       <div id="hotBar" class="hot-bar" aria-label="物品栏"></div>
       <button id="bagBtn" class="bag-btn" type="button" aria-label="背包">🎒</button>
+      <button id="creativeBtn" class="mini-btn creative-btn" type="button" hidden aria-label="创造模式">🧪</button>
+      <button id="creativeBagBtn" class="mini-btn creative-bag-btn" type="button" hidden aria-label="创造物品">🎁</button>
       <button id="attackBtn" class="attack-btn" type="button" aria-label="攻击或挖掘">
         <span class="atk-ico">⛏</span>
         <span id="attackLabel" class="atk-label">挖掘</span>
@@ -152,6 +154,7 @@
 
         <div class="menu-sound-row">
           <button id="soundBtn" class="menu-btn" type="button">🔊 音效：开</button>
+          <button id="devBtn" class="menu-btn" type="button">🧪 开发者模式</button>
         </div>
 
         <div class="menu-section">
@@ -188,6 +191,44 @@
         <div class="bag-sub">快捷栏（9 格）</div>
         <div id="bagHot" class="bag-grid hot-grid"></div>
         <div class="net-tip">点背包物品 → 放进快捷栏；点快捷栏物品 → 收回背包；点快捷栏里的方块可直接选中来放置。</div>
+      </div>
+    </div>
+
+    <div id="devPanel" class="net-panel" hidden>
+      <div class="net-card">
+        <button id="devCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
+        <div class="net-title">🔐 开发者模式</div>
+        <div class="net-tip">请输入开发者密码</div>
+        <div class="menu-row">
+          <input id="devPassInput" class="menu-input" type="password" placeholder="密码" autocomplete="off">
+          <button id="devPassOk" class="menu-btn primary" type="button">确定</button>
+        </div>
+        <div id="devPassMsg" class="menu-hint"></div>
+      </div>
+    </div>
+
+    <div id="creativePanel" class="net-panel" hidden>
+      <div class="net-card">
+        <button id="creativeCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
+        <div class="net-title">🎁 创造物品（任意拿取）</div>
+        <div id="creativeGrid" class="craft-list"></div>
+        <div class="menu-row">
+          <button id="devSwordBtn" class="slot-btn" type="button">🗡 解锁木剑</button>
+          <button id="devPickBtn" class="slot-btn" type="button">⛏ 解锁坚镐</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="chestPanel" class="net-panel" hidden>
+      <div class="net-card bag-card">
+        <button id="chestCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
+        <div class="net-title">📦 箱子（64 格）</div>
+        <div id="chestGrid" class="bag-grid"></div>
+        <div class="bag-sub">你的背包（32 格）</div>
+        <div id="chestInvGrid" class="bag-grid"></div>
+        <div class="bag-sub">快捷栏（9 格）</div>
+        <div id="chestHotGrid" class="bag-grid hot-grid"></div>
+        <div class="net-tip">点箱子里的物品 → 拿进背包；点背包/快捷栏里的物品 → 存进箱子。</div>
       </div>
     </div>
 
@@ -230,6 +271,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=37"></script>
+  <script type="module" src="./main.js?v=38"></script>
 </body>
 </html>
