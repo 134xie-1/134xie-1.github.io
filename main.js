@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=44';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=44';
+import { mqttConnect, ntfyConnect } from './net.js?v=45';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=45';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -327,16 +327,36 @@ const pondFlowB = makeBuilder(); // 水面涟漪
 const pondWallB = makeBuilder(); // 水下斜壁（封住湖底）
 const lilyB = makeBuilder();     // 睡莲
 
-const SIDES = 10;
-
-const ISLE_R = 6.2;
-const ISLE_RIN = 3.1;
+const ISLE_R = 19.6;   // 新岛半径：面积约为原来的 10 倍
+const OLD_R = 6.2;     // 原来的小岛半径（中心区域地形保持原样，旧存档的方块不会错位）
+const OLD_RIN = 3.1;
 const POND = { x: -2.2, z: 1.2, rx: 0.92, rz: 0.8 };
+const STREAM_DIR = v3.norm([POND.x, 0, POND.z]);
+const STREAM_SIDE = [-STREAM_DIR[2], 0, STREAM_DIR[0]];
 
 function groundY(r) {
-  if (r <= ISLE_RIN) return 0.10 - 0.04 * (r / ISLE_RIN);
-  if (r <= ISLE_R) return 0.06 * (1 - (r - ISLE_RIN) / (ISLE_R - ISLE_RIN));
+  if (r <= OLD_RIN) return 0.10 - 0.04 * (r / OLD_RIN);
+  if (r <= OLD_R) return 0.06 * (1 - (r - OLD_RIN) / (OLD_R - OLD_RIN));
   return 0;
+}
+// 新扩展的外圈地形：从旧岛边缘（r=6.2，高度约0）平滑起伏延伸到新岛边缘（r=19.6，高度0）
+function outerGroundY(x, z, r) {
+  if (r <= OLD_R) return groundY(r);
+  if (r >= ISLE_R) return 0;
+  const t = (r - OLD_R) / (ISLE_R - OLD_R);
+  const edge = Math.sin(Math.min(1, t) * Math.PI);
+  const hills =
+    0.16 * Math.sin(x * 0.42 + 0.8) * Math.cos(z * 0.38 - 0.5) +
+    0.09 * Math.sin((x + z) * 0.75 + 1.9);
+  let h = Math.max(0, edge * (0.18 + hills) + 0.015 * Math.sin(t * Math.PI));
+  // 沿着溪流方向压低一点地形，给溪流留出浅浅的河谷
+  const along = x * STREAM_DIR[0] + z * STREAM_DIR[2];
+  const lateral = x * STREAM_SIDE[0] + z * STREAM_SIDE[2];
+  if (along > 0) {
+    const valley = Math.exp(-(lateral * lateral) / (2 * 1.5 * 1.5));
+    h = Math.max(0, h * (1 - 0.62 * valley));
+  }
+  return h;
 }
 const WL = groundY(Math.hypot(POND.x, POND.z)) + 0.03;
 
@@ -352,69 +372,80 @@ function carvePond2D(x, z) {
   return (basin + bank) * cut;
 }
 function terrainY(x, z) {
-  return groundY(Math.hypot(x, z)) + carvePond2D(x, z);
+  const r = Math.hypot(x, z);
+  return outerGroundY(x, z, r) + carvePond2D(x, z);
 }
 
 function buildIsland() {
   const rnd = rng(11);
+  const S = 32;
   const angles = [];
   const rimR = [];
-  const topJ = [];
-  for (let i = 0; i < SIDES; i++) {
-    angles.push(-(i / SIDES) * Math.PI * 2 + (rnd() - 0.5) * 0.14);
+  for (let i = 0; i < S; i++) {
+    angles.push(-(i / S) * Math.PI * 2 + (rnd() - 0.5) * 0.06);
     rimR.push(ISLE_R + (rnd() - 0.5) * 0.3);
-    topJ.push((rnd() - 0.5) * 0.07);
   }
-  const rInnerR = angles.map(() => ISLE_RIN + (rnd() - 0.5) * 0.18);
-  const rRim = angles.map((a, i) => [Math.cos(a) * rimR[i], topJ[i] * 0.4, Math.sin(a) * rimR[i]]);
-  const rInner = angles.map((a, i) => [
-    Math.cos(a) * rInnerR[i], 0.07 + topJ[i], Math.sin(a) * rInnerR[i],
-  ]);
-  const rEarth = angles.map((a, i) => {
-    const r = rimR[i] * 0.95 + (rnd() - 0.5) * 0.12;
-    return [Math.cos(a) * r, -0.85 + (rnd() - 0.5) * 0.12, Math.sin(a) * r];
-  });
-  const rRock1 = angles.map((a, i) => {
-    const r = rimR[i] * 0.74 + (rnd() - 0.5) * 0.16;
-    return [Math.cos(a) * r, -2.3 + (rnd() - 0.5) * 0.2, Math.sin(a) * r];
-  });
-  const rRock2 = angles.map((a, i) => {
-    const r = rimR[i] * 0.44 + (rnd() - 0.5) * 0.12;
-    return [Math.cos(a) * r, -3.7 + (rnd() - 0.5) * 0.2, Math.sin(a) * r];
-  });
-  // 池塘盆地 + 环形草堤（让水面嵌在土里，形成可游泳的湖）
-  for (let i = 0; i < SIDES; i++) {
-    rRim[i][1] += carvePond2D(rRim[i][0], rRim[i][2]);
-    rInner[i][1] += carvePond2D(rInner[i][0], rInner[i][2]);
-  }
-
-  const center = [0, 0.11, 0];
-  const tip = [0.15, -5.4, -0.1];
+  // 多圈网格：中心老岛保持原高度，外圈跟着新地形起伏
+  const ringR = [OLD_RIN, OLD_R, 8.2, 10.2, 12.2, 14.2, 16.2, 18.0, ISLE_R];
+  const rings = ringR.map((rr, k) => angles.map((a, i) => {
+    const jitter = k === 0 ? (rnd() - 0.5) * 0.16 : k === 1 ? (rnd() - 0.5) * 0.2 : (rnd() - 0.5) * 0.24;
+    const r = k === ringR.length - 1 ? rimR[i] : rr + jitter;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    return [x, Math.max(0, terrainY(x, z)), z];
+  }));
 
   const GRASS = hex('#63b04b');
+  const GRASS2 = hex('#58a447');
   const EARTH = hex('#7a573a');
   const ROCK1 = hex('#8b7b6a');
   const ROCK2 = hex('#766a5d');
   const ROCK3 = hex('#645c54');
 
-  for (let i = 0; i < SIDES; i++) {
-    const j = (i + 1) % SIDES;
-    wb.face(center, rInner[i], rInner[j], vary(GRASS, rnd, 0.08));
-    wb.face(rInner[i], rRim[i], rRim[j], vary(GRASS, rnd, 0.1));
-    wb.face(rInner[i], rRim[j], rInner[j], vary(GRASS, rnd, 0.1));
-    wb.quad(rRim[i], rEarth[i], rEarth[j], rRim[j], vary(EARTH, rnd, 0.1));
+  const center = [0, 0.11, 0];
+  for (let i = 0; i < S; i++) {
+    const j = (i + 1) % S;
+    wb.face(center, rings[0][i], rings[0][j], vary(GRASS, rnd, 0.08));
+  }
+  for (let k = 0; k < rings.length - 1; k++) {
+    const A = rings[k], B = rings[k + 1];
+    for (let i = 0; i < S; i++) {
+      const j = (i + 1) % S;
+      wb.face(A[i], B[i], B[j], vary(k % 2 ? GRASS : GRASS2, rnd, 0.09));
+      wb.face(A[i], B[j], A[j], vary(k % 2 ? GRASS2 : GRASS, rnd, 0.09));
+    }
+  }
+
+  const rim = rings[rings.length - 1];
+  const rEarth = angles.map((a, i) => {
+    const r = rimR[i] * 0.985 + (rnd() - 0.5) * 0.15;
+    return [Math.cos(a) * r, -1.1 + (rnd() - 0.5) * 0.12, Math.sin(a) * r];
+  });
+  const rRock1 = angles.map((a, i) => {
+    const r = rimR[i] * 0.8 + (rnd() - 0.5) * 0.2;
+    return [Math.cos(a) * r, -2.7 + (rnd() - 0.5) * 0.25, Math.sin(a) * r];
+  });
+  const rRock2 = angles.map((a, i) => {
+    const r = rimR[i] * 0.5 + (rnd() - 0.5) * 0.16;
+    return [Math.cos(a) * r, -4.4 + (rnd() - 0.5) * 0.25, Math.sin(a) * r];
+  });
+  const tip = [0.4, -6.8, -0.2];
+
+  for (let i = 0; i < S; i++) {
+    const j = (i + 1) % S;
+    wb.quad(rim[i], rEarth[i], rEarth[j], rim[j], vary(EARTH, rnd, 0.1));
     wb.quad(rEarth[i], rRock1[i], rRock1[j], rEarth[j], vary(ROCK1, rnd, 0.1));
     wb.quad(rRock1[i], rRock2[i], rRock2[j], rRock1[j], vary(ROCK2, rnd, 0.1));
     wb.face(rRock2[i], tip, rRock2[j], vary(ROCK3, rnd, 0.1));
   }
 
+  // 岛底垂下的岩石（分布在整个新岛底部）
   const hang = [
-    [1.95, -2.85, 0.95, 0.5],
-    [-2.1, -3.0, -0.8, 0.44],
-    [0.35, -3.85, 1.5, 0.38],
-    [-0.7, -4.0, -1.35, 0.35],
-    [2.3, -4.3, -1.5, 0.3],
-    [-2.6, -4.4, 1.1, 0.28],
+    [1.95, -2.85, 0.95, 0.5], [-2.1, -3.0, -0.8, 0.44], [0.35, -3.85, 1.5, 0.38],
+    [-0.7, -4.0, -1.35, 0.35], [2.3, -4.3, -1.5, 0.3], [-2.6, -4.4, 1.1, 0.28],
+    [7.5, -3.6, 3.4, 0.6], [-8.2, -3.5, 2.1, 0.55], [4.2, -4.6, -8.6, 0.58],
+    [-3.5, -4.8, 8.9, 0.5], [10.6, -3.8, -5.2, 0.62], [-11.3, -3.9, -4.4, 0.56],
+    [6.8, -4.3, 9.7, 0.6], [-7.4, -4.4, -9.8, 0.5], [0.8, -5.2, -13.2, 0.54],
+    [13.0, -3.4, 3.2, 0.45], [-13.6, -3.3, 4.6, 0.48], [0.2, -5.4, 8.2, 0.42],
   ];
   for (const [x, y, z, r] of hang) {
     addIco(wb, x, y, z, r, r * 1.25, r, vary(ROCK2, rnd, 0.05), rnd, 0.12);
@@ -496,27 +527,32 @@ function addWater() {
 
   const streamA = hex('#5dc0f2');
   const streamB = hex('#86d3f7');
+  const streamEnd = ISLE_R - 0.3;
+  const segs = 14;
   let prev = null;
-  for (let k = 0; k <= 3; k++) {
-    const rr = 3.35 + (5.95 - 3.35) * (k / 3);
+  for (let k = 0; k <= segs; k++) {
+    const t = k / segs;
+    const rr = 3.35 + (streamEnd - 3.35) * t;
     const cx = d[0] * rr;
     const cz = d[2] * rr;
-    const y = terrainY(cx, cz) + 0.036;
-    const hw = 0.2 + 0.12 * (k / 3);
+    const y = Math.max(0.01, terrainY(cx, cz)) + 0.036;
+    const hw = 0.2 + 0.14 * Math.min(1, t * 2);
     const L = [cx + side[0] * hw, y, cz + side[2] * hw];
     const R = [cx - side[0] * hw, y, cz - side[2] * hw];
     if (prev) wb.quadUp(prev.L, prev.R, R, L, vary(k % 2 ? streamA : streamB, rnd, 0.05));
     prev = { L, R };
   }
 
-  const steps = 9;
+  const fallR = streamEnd + 0.02;
+  const fallY = Math.max(0.01, terrainY(d[0] * fallR, d[2] * fallR)) + 0.03;
+  const steps = 10;
   let p = null;
   const wcol = hex('#d9f2ff');
   for (let k = 0; k <= steps; k++) {
     const t = k / steps;
-    const rr = 5.98 + 0.95 * Math.pow(t, 0.85);
-    const y = 0.04 - 4.9 * Math.pow(t, 1.15);
-    const hw = 0.28 + 0.34 * t + (rnd() - 0.5) * 0.04;
+    const rr = fallR + 1.05 * Math.pow(t, 0.85);
+    const y = fallY - 5.1 * Math.pow(t, 1.15);
+    const hw = 0.28 + 0.36 * t + (rnd() - 0.5) * 0.04;
     const cx = d[0] * rr;
     const cz = d[2] * rr;
     const L = [cx + side[0] * hw, y, cz + side[2] * hw];
@@ -526,7 +562,7 @@ function addWater() {
   }
 }
 
-const HOUSE = { x: 1.5, z: -0.9, yaw: -0.35, baseY: 0.04, floorLocal: 0.065, S: 1.5 };
+const HOUSE = { x: 1.5, z: -0.9, yaw: -0.35, baseY: 0.04, floorLocal: 0.065, S: 2.4 };
 
 function buildCottage() {
   const rnd = rng(37);
@@ -733,6 +769,74 @@ function houseToWorld(lx, lz) {
   return { x: HOUSE.x + (lx * c + lz * s) * HOUSE.S, z: HOUSE.z + (-lx * s + lz * c) * HOUSE.S };
 }
 
+/* ---------- 扩大的外圈区域：树林、石头、灌木、野花（确定性生成，避开溪流） ---------- */
+function inStreamZone(x, z, margin) {
+  const along = x * STREAM_DIR[0] + z * STREAM_DIR[2];
+  const lateral = x * STREAM_SIDE[0] + z * STREAM_SIDE[2];
+  return along > 2.4 && Math.abs(lateral) < margin;
+}
+function inHouseZone(x, z, margin) {
+  const hl = houseLocal(x, z);
+  return Math.abs(hl.x) < 0.78 + margin && hl.z > -0.62 - margin && hl.z < 1.08 + margin;
+}
+const OUTER_TREES = [];
+const OUTER_ROCKS = [];
+const OUTER_BUSHES = [];
+const OUTER_FLOWERS = [];
+{
+  const rnd = rng(20261227);
+  // 松树
+  for (let tries = 0; tries < 4000 && OUTER_TREES.length < 56; tries++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 7.7 + rnd() * 10.4;
+    if (r > ISLE_R - 1.15) continue;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (inStreamZone(x, z, 1.8) || inHouseZone(x, z, 0.8)) continue;
+    if (OUTER_TREES.some((q) => Math.hypot(q.x - x, q.z - z) < 2.0)) continue;
+    const s = 0.9 + rnd() * 0.66;
+    OUTER_TREES.push({ x, z, s, seed: 500 + OUTER_TREES.length * 7, cr: 0.11 + s * 0.045 });
+  }
+  // 石头
+  for (let tries = 0; tries < 3500 && OUTER_ROCKS.length < 30; tries++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 7.0 + rnd() * 11.2;
+    if (r > ISLE_R - 0.85) continue;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (inStreamZone(x, z, 1.1) || inHouseZone(x, z, 0.5)) continue;
+    if (OUTER_TREES.some((q) => Math.hypot(q.x - x, q.z - z) < 1.3)) continue;
+    if (OUTER_ROCKS.some((q) => Math.hypot(q.x - x, q.z - z) < 1.15)) continue;
+    if (OUTER_BUSHES.some((q) => Math.hypot(q.x - x, q.z - z) < 0.8)) continue;
+    const size = 0.2 + rnd() * 0.16;
+    OUTER_ROCKS.push({ x, z, r: size, cr: size * 1.25 });
+  }
+  // 灌木（可穿过）
+  for (let tries = 0; tries < 3500 && OUTER_BUSHES.length < 42; tries++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 6.9 + rnd() * 11.5;
+    if (r > ISLE_R - 0.8) continue;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (inStreamZone(x, z, 0.8) || inHouseZone(x, z, 0.3)) continue;
+    if (OUTER_TREES.some((q) => Math.hypot(q.x - x, q.z - z) < 1.1)) continue;
+    if (OUTER_ROCKS.some((q) => Math.hypot(q.x - x, q.z - z) < 0.7)) continue;
+    if (OUTER_BUSHES.some((q) => Math.hypot(q.x - x, q.z - z) < 0.85)) continue;
+    OUTER_BUSHES.push({ x, z, r: 0.22 + rnd() * 0.14, alt: rnd() < 0.5 });
+  }
+  // 野花（新增的可采摘小花）
+  const colors = ['#f7d05a', '#f4f0e4', '#e88aa0'];
+  for (let tries = 0; tries < 3000 && OUTER_FLOWERS.length < 26; tries++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 7.0 + rnd() * 11.2;
+    if (r > ISLE_R - 0.9) continue;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (inStreamZone(x, z, 0.7) || inHouseZone(x, z, 0.4)) continue;
+    if (OUTER_TREES.some((q) => Math.hypot(q.x - x, q.z - z) < 0.95 * q.s)) continue;
+    if (OUTER_ROCKS.some((q) => Math.hypot(q.x - x, q.z - z) < 0.55 + q.r)) continue;
+    if (OUTER_BUSHES.some((q) => Math.hypot(q.x - x, q.z - z) < 0.5 + q.r)) continue;
+    if (OUTER_FLOWERS.some((q) => Math.hypot(q.x - x, q.z - z) < 0.6)) continue;
+    OUTER_FLOWERS.push({ x, z, color: colors[OUTER_FLOWERS.length % colors.length] });
+  }
+}
+
 function addFlatPoly(b, cx, y, cz, rx, rz, sides, col, rnd, amt = 0.06) {
   const center = [cx, y, cz];
   const pts = [];
@@ -749,7 +853,7 @@ function addFlatPoly(b, cx, y, cz, rx, rz, sides, col, rnd, amt = 0.06) {
 function addPath() {
   const rnd = rng(53);
   const stone = hex('#d8c8a4');
-  const pts = [[0.95, -0.05], [0.5, 0.12], [0.05, 0.3], [-0.4, 0.48], [-0.85, 0.66], [-1.3, 0.83], [-1.65, 0.97]];
+  const pts = [[0.72, 0.95], [0.35, 0.9], [-0.05, 0.76], [-0.42, 0.56], [-0.8, 0.42], [-1.2, 0.34], [-1.5, 0.33]];
   for (const [x, z] of pts) {
     const r = Math.hypot(x, z);
     addFlatPoly(wb, x, terrainY(x, z) + 0.03, z, 0.2, 0.15, 6, stone, rnd, 0.07);
@@ -762,11 +866,9 @@ function addScatter() {
   const BUSH2 = hex('#5cab5f');
   const ROCK = hex('#9a948c');
   const bushes = [
-    [-0.05, -0.6, 0.24, true],
     [1.48, 1.91, 0.27, false],
     [-0.9, 2.87, 0.26, true],
     [-3.19, -1.62, 0.3, false],
-    [2.78, -2.06, 0.27, true],
     [-0.29, -2.83, 0.22, false],
     [3.3, 0.6, 0.28, true],
     [-3.6, 0.8, 0.3, false],
@@ -784,17 +886,26 @@ function addScatter() {
     addIco(wb, x, y, z, r * 1.15, r * 0.85, r * 1.1, alt ? BUSH2 : BUSH, rnd, 0.12);
   }
   const rocks = [
-    [-1.04, 2.7, 0.22], [3.22, 0.17, 0.27], [-2.93, -1.97, 0.2], [0.9, 3.19, 0.18],
-    [3.6, -0.9, 0.24], [-0.2, -3.3, 0.22], [2.9, 2.2, 0.2], [-3.3, -0.2, 0.24],
+    [-1.04, 2.7, 0.22], [-2.93, -1.97, 0.2], [0.9, 3.19, 0.18],
+    [-0.2, -3.3, 0.22], [2.9, 2.2, 0.2], [-3.3, -0.2, 0.24],
     [4.2, 3.6, 0.26], [-5.4, 1.7, 0.26], [2.9, -5.0, 0.24], [-3.4, 4.3, 0.26], [-5.6, -0.4, 0.28],
   ];
   for (const [x, z, r] of rocks) {
     const y = terrainY(x, z) + r * 0.35;
     addIco(wb, x, y, z, r * 1.2, r * 0.8, r * 1.05, ROCK, rnd, 0.1);
   }
+  // 外圈新区域的灌木和石头
+  for (const b of OUTER_BUSHES) {
+    const y = terrainY(b.x, b.z) + b.r * 0.45;
+    addIco(wb, b.x, y, b.z, b.r * 1.15, b.r * 0.85, b.r * 1.1, b.alt ? BUSH2 : BUSH, rnd, 0.12);
+  }
+  for (const r of OUTER_ROCKS) {
+    const y = terrainY(r.x, r.z) + r.r * 0.35;
+    addIco(wb, r.x, y, r.z, r.r * 1.2, r.r * 0.8, r.r * 1.05, ROCK, rnd, 0.1);
+  }
   // 屋旁的木桶
   {
-    const bw = houseToWorld(0.8, 0.3);
+    const bw = houseToWorld(0.95, 0.22);
     const bx = bw.x, bz = bw.z;
     const y0 = terrainY(bx, bz);
     const n = 8, rad = 0.22, h = 0.42;
@@ -850,6 +961,7 @@ const FLOWERS = [
   { x: 4.9, z: -4.6, color: '#e88aa0' },
   { x: -5.8, z: 0.6, color: '#f7d05a' },
   { x: 3.4, z: -5.3, color: '#f4f0e4' },
+  ...OUTER_FLOWERS,
 ];
 
 // 篝火堆（可点燃）
@@ -971,12 +1083,9 @@ function buildPondDetails() {
 
 function addTrees() {
   const list = [
-    [-0.5, -2.1, 1.25, 41],
-    [2.5, 1.15, 1.05, 43],
     [0.07, 2.85, 0.9, 47],
     [-3.4, -0.7, 0.8, 51],
     [-3.2, 1.9, 1.0, 53],
-    [1.5, -2.3, 0.95, 59],
     [0.9, 3.3, 0.75, 61],
     [-1.6, 3.2, 0.85, 67],
     [4.8, 2.6, 1.1, 73],
@@ -987,6 +1096,9 @@ function addTrees() {
   ];
   for (const [x, z, s, seed] of list) {
     addPine(wb, x, terrainY(x, z) - 0.02, z, s, seed);
+  }
+  for (const q of OUTER_TREES) {
+    addPine(wb, q.x, terrainY(q.x, q.z) - 0.02, q.z, q.s, q.seed);
   }
 }
 
@@ -1318,14 +1430,25 @@ const butterflies = [
   { x: 2.2, z: 2.18, r: 0.4, phase: 3.1, speed: 0.52, type: 2 },
   { x: -2.83, z: 1.96, r: 0.38, phase: 4.4, speed: 0.61, type: 1 },
   { x: 2.97, z: 1.09, r: 0.34, phase: 5.5, speed: 0.7, type: 0 },
-].map((b) => ({ ...b, y: groundY(Math.hypot(b.x, b.z)) + 0.3 }));
+  { x: 9.4, z: -3.2, r: 0.5, phase: 0.6, speed: 0.5, type: 0 },
+  { x: 12.6, z: 5.2, r: 0.46, phase: 2.2, speed: 0.56, type: 1 },
+  { x: -9.8, z: 5.6, r: 0.48, phase: 3.8, speed: 0.48, type: 2 },
+  { x: -12.4, z: -4.6, r: 0.44, phase: 5.0, speed: 0.6, type: 1 },
+  { x: 5.6, z: 11.8, r: 0.5, phase: 1.2, speed: 0.45, type: 0 },
+  { x: -3.6, z: 13.4, r: 0.46, phase: 4.6, speed: 0.52, type: 2 },
+  { x: 14.2, z: -1.4, r: 0.4, phase: 2.9, speed: 0.58, type: 1 },
+  { x: -15.2, z: 2.2, r: 0.44, phase: 0.2, speed: 0.5, type: 0 },
+  { x: 4.0, z: -13.6, r: 0.48, phase: 3.4, speed: 0.54, type: 2 },
+  { x: -8.2, z: -11.2, r: 0.42, phase: 5.8, speed: 0.62, type: 1 },
+].map((b) => ({ ...b, y: terrainY(b.x, b.z) + 0.3 }));
 
 // 飞鸟：在岛的上空慢慢盘旋
 const birds = [
-  { radius: 5.2, y: 3.4, phase: 0.4, speed: 0.105, scale: 0.8 },
-  { radius: 6.1, y: 4.0, phase: 2.3, speed: 0.092, scale: 0.7 },
-  { radius: 6.9, y: 3.1, phase: 4.2, speed: 0.082, scale: 0.86 },
-  { radius: 7.4, y: 4.5, phase: 5.4, speed: 0.074, scale: 0.64 },
+  { radius: 10.5, y: 5.4, phase: 0.4, speed: 0.06, scale: 1.15 },
+  { radius: 13.2, y: 6.4, phase: 2.3, speed: 0.052, scale: 1.0 },
+  { radius: 15.4, y: 5.0, phase: 4.2, speed: 0.046, scale: 1.25 },
+  { radius: 17.6, y: 7.2, phase: 5.4, speed: 0.04, scale: 0.95 },
+  { radius: 8.4, y: 4.4, phase: 1.1, speed: 0.068, scale: 0.9 },
 ];
 
 // 萤火虫：夜里在池塘、树丛和屋前一闪一闪
@@ -1333,12 +1456,16 @@ const fireflySpots = [
   [-2.3, 1.2], [-1.6, 1.8], [-2.9, 1.7], [-2.0, 0.5], [-2.7, 0.4], [-1.5, 0.9],
   [-0.5, -2.1], [0.2, -2.7], [-1.1, -1.8], [2.5, 1.2], [2.0, 1.8], [3.0, 0.7],
   [0.2, 2.8], [-1.6, 3.2], [1.2, -1.9], [0.9, 0.2], [-0.6, 0.7], [2.1, -0.2],
+  [8.2, -1.5], [-8.6, 2.4], [5.2, 7.4], [-5.8, 8.2], [11.4, 3.2], [-11.2, -2.6],
+  [2.4, 11.8], [-2.2, -11.4], [14.2, -4.8], [-13.5, 5.5], [7.6, 11.6], [-7.2, -12.2],
+  [15.2, 6.4], [-15.8, -6.5], [9.8, -11.8], [-9.4, 12.4], [12.8, 9.2], [-12.6, 8.6],
+  [3.2, -15.2], [-3.4, 15.6], [16.2, 1.2], [-16.4, -0.8], [0.6, 16.6], [-1.2, -16.2],
 ];
 const fireflies = fireflySpots.map(([x, z], i) => {
   const rnd = rng(950 + i * 13);
   return {
     x, z,
-    y: groundY(Math.hypot(x, z)) + 0.28 + rnd() * 0.42,
+    y: terrainY(x, z) + 0.28 + rnd() * 0.42,
     amp: 0.22 + rnd() * 0.28,
     phase: rnd() * Math.PI * 2,
     speed: 0.3 + rnd() * 0.35,
@@ -1355,32 +1482,33 @@ const IDENTITY = M4.identity();
 /* ---------- scene objects ---------- */
 
 const clouds = [
-  { mesh: cloudMeshes[0], radius: 13.6, y: 3.6, angle: 0.4, speed: 0.03, scale: 1.35, bobAmp: 0.2, bobFreq: 0.55, phase: 0.2 },
-  { mesh: cloudMeshes[1], radius: 15.4, y: 1.5, angle: 2.4, speed: 0.024, scale: 1.7, bobAmp: 0.16, bobFreq: 0.45, phase: 1.4 },
-  { mesh: cloudMeshes[2], radius: 12.9, y: 4.9, angle: 4.1, speed: 0.036, scale: 1.1, bobAmp: 0.22, bobFreq: 0.6, phase: 2.8 },
-  { mesh: cloudMeshes[3], radius: 16.6, y: -1.8, angle: 5.4, speed: 0.02, scale: 1.6, bobAmp: 0.18, bobFreq: 0.4, phase: 4.2 },
-  { mesh: cloudMeshes[4], radius: 13.2, y: 2.5, angle: 3.2, speed: 0.034, scale: 1.0, bobAmp: 0.13, bobFreq: 0.5, phase: 5.3 },
-  { mesh: cloudMeshes[1], radius: 14.6, y: 4.3, angle: 5.9, speed: 0.026, scale: 1.3, bobAmp: 0.2, bobFreq: 0.5, phase: 3.4 },
+  { mesh: cloudMeshes[0], radius: 29.5, y: 6.5, angle: 0.4, speed: 0.02, scale: 2.3, bobAmp: 0.24, bobFreq: 0.5, phase: 0.2 },
+  { mesh: cloudMeshes[1], radius: 34.0, y: 3.0, angle: 2.4, speed: 0.016, scale: 2.8, bobAmp: 0.2, bobFreq: 0.42, phase: 1.4 },
+  { mesh: cloudMeshes[2], radius: 27.2, y: 9.4, angle: 4.1, speed: 0.023, scale: 2.0, bobAmp: 0.26, bobFreq: 0.55, phase: 2.8 },
+  { mesh: cloudMeshes[3], radius: 36.5, y: 1.4, angle: 5.4, speed: 0.014, scale: 2.7, bobAmp: 0.2, bobFreq: 0.38, phase: 4.2 },
+  { mesh: cloudMeshes[4], radius: 28.6, y: 4.9, angle: 3.2, speed: 0.022, scale: 1.9, bobAmp: 0.16, bobFreq: 0.46, phase: 5.3 },
+  { mesh: cloudMeshes[1], radius: 32.2, y: 8.2, angle: 5.9, speed: 0.017, scale: 2.4, bobAmp: 0.22, bobFreq: 0.45, phase: 3.4 },
+  { mesh: cloudMeshes[0], radius: 30.6, y: 11.8, angle: 1.5, speed: 0.019, scale: 1.8, bobAmp: 0.22, bobFreq: 0.5, phase: 0.9 },
 ];
 
-// 岛下的云海：让浮空岛看起来真的飘在云层上
+// 岛下的云海：随新岛一起铺开
 const cloudSea = [
-  { mesh: cloudMeshes[1], radius: 5.9, y: -7.9, angle: 0.35, speed: 0.006, scale: 2.7, bobAmp: 0.24, bobFreq: 0.2, phase: 0.2 },
-  { mesh: cloudMeshes[2], radius: 8.2, y: -8.5, angle: 1.15, speed: 0.005, scale: 3.3, bobAmp: 0.2, bobFreq: 0.17, phase: 1.3 },
-  { mesh: cloudMeshes[3], radius: 6.4, y: -8.2, angle: 2.0, speed: 0.007, scale: 2.5, bobAmp: 0.26, bobFreq: 0.22, phase: 2.4 },
-  { mesh: cloudMeshes[0], radius: 9.6, y: -7.5, angle: 2.85, speed: 0.004, scale: 3.0, bobAmp: 0.2, bobFreq: 0.16, phase: 3.5 },
-  { mesh: cloudMeshes[4], radius: 5.6, y: -8.7, angle: 3.6, speed: 0.007, scale: 2.4, bobAmp: 0.22, bobFreq: 0.21, phase: 4.1 },
-  { mesh: cloudMeshes[2], radius: 10.8, y: -8.9, angle: 4.3, speed: 0.0045, scale: 3.5, bobAmp: 0.18, bobFreq: 0.15, phase: 0.9 },
-  { mesh: cloudMeshes[1], radius: 6.3, y: -7.6, angle: 5.05, speed: 0.0065, scale: 2.6, bobAmp: 0.24, bobFreq: 0.2, phase: 5.0 },
-  { mesh: cloudMeshes[0], radius: 9.1, y: -8.3, angle: 5.7, speed: 0.005, scale: 3.1, bobAmp: 0.2, bobFreq: 0.18, phase: 2.0 },
+  { mesh: cloudMeshes[1], radius: 12.5, y: -11.0, angle: 0.35, speed: 0.005, scale: 4.6, bobAmp: 0.26, bobFreq: 0.2, phase: 0.2 },
+  { mesh: cloudMeshes[2], radius: 17.5, y: -11.8, angle: 1.15, speed: 0.004, scale: 5.4, bobAmp: 0.22, bobFreq: 0.17, phase: 1.3 },
+  { mesh: cloudMeshes[3], radius: 13.8, y: -11.4, angle: 2.0, speed: 0.006, scale: 4.2, bobAmp: 0.28, bobFreq: 0.22, phase: 2.4 },
+  { mesh: cloudMeshes[0], radius: 20.5, y: -10.6, angle: 2.85, speed: 0.0035, scale: 5.0, bobAmp: 0.22, bobFreq: 0.16, phase: 3.5 },
+  { mesh: cloudMeshes[4], radius: 11.5, y: -12.2, angle: 3.6, speed: 0.006, scale: 4.0, bobAmp: 0.24, bobFreq: 0.21, phase: 4.1 },
+  { mesh: cloudMeshes[2], radius: 22.5, y: -12.4, angle: 4.3, speed: 0.004, scale: 5.8, bobAmp: 0.2, bobFreq: 0.15, phase: 0.9 },
+  { mesh: cloudMeshes[1], radius: 13.5, y: -10.8, angle: 5.05, speed: 0.0055, scale: 4.4, bobAmp: 0.26, bobFreq: 0.2, phase: 5.0 },
+  { mesh: cloudMeshes[0], radius: 19.5, y: -11.6, angle: 5.7, speed: 0.0045, scale: 5.2, bobAmp: 0.22, bobFreq: 0.18, phase: 2.0 },
 ];
 
-const sat = { radius: 8.9, baseY: -2.3, angle: 2.2, speed: -0.07 };
+const sat = { radius: 26.0, baseY: -1.2, angle: 2.2, speed: -0.05 };
 
 const mist = [
-  { x: -5.6, y: -4.9, z: 3.05, s: 0.6, phase: 0.0 },
-  { x: -5.2, y: -4.5, z: 2.85, s: 0.44, phase: 1.7 },
-  { x: -5.95, y: -5.2, z: 3.2, s: 0.44, phase: 3.1 },
+  { x: -18.2, y: -4.9, z: 9.9, s: 0.78, phase: 0.0 },
+  { x: -18.8, y: -5.3, z: 10.2, s: 0.62, phase: 1.7 },
+  { x: -19.5, y: -4.4, z: 10.6, s: 0.56, phase: 3.1 },
 ];
 
 const smoke = [
@@ -1794,7 +1922,7 @@ const flowerMeshes = FLOWERS.map((f, i) => {
 // 进度与交互状态
 const FLOWER_TOTAL = flowerMeshes.length;
 const ACHIEVEMENTS = [
-  { id: 'flower', icon: '🌼', title: '采下一朵小花', desc: '岛上藏着 18 朵野花，走近就能采' },
+  { id: 'flower', icon: '🌼', title: '采下一朵小花', desc: '岛上藏着 ' + FLOWER_TOTAL + ' 朵野花，走近就能采' },
   { id: 'fire', icon: '🔥', title: '点燃营地篝火', desc: '岛西侧的空地上有一堆没点燃的柴' },
   { id: 'sleep', icon: '🛏️', title: '在小屋里睡一觉', desc: '睡一觉，天色会往前走一格' },
   { id: 'swim', icon: '🌊', title: '下池塘游个泳', desc: '池塘在岛的西南角，水不深' },
@@ -1858,8 +1986,6 @@ let journalOpen = false;
 
 /* ---------- player + collision ---------- */
 
-const STREAM_DIR = v3.norm([POND.x, 0, POND.z]);
-const STREAM_SIDE = [-STREAM_DIR[2], 0, STREAM_DIR[0]];
 const PLAYER_R = 0.11;
 const EYE = 0.5;
 
@@ -1875,12 +2001,9 @@ const player = {
 // 草丛、树冠、花都可以直接穿过；只有树干、石头、篝火、木桶有碰撞
 const COLLIDERS = [
   // 树干（细，树冠可以走过去）
-  { x: -0.5, z: -2.1, r: 0.13 },
-  { x: 2.5, z: 1.15, r: 0.12 },
   { x: 0.07, z: 2.85, r: 0.11 },
   { x: -3.4, z: -0.7, r: 0.11 },
   { x: -3.2, z: 1.9, r: 0.13 },
-  { x: 1.5, z: -2.3, r: 0.12 },
   { x: 0.9, z: 3.3, r: 0.11 },
   { x: -1.6, z: 3.2, r: 0.11 },
   { x: 4.8, z: 2.6, r: 0.13 },
@@ -1890,10 +2013,8 @@ const COLLIDERS = [
   { x: -5.7, z: -1.9, r: 0.12 },
   // 石头
   { x: -1.04, z: 2.7, r: 0.24 },
-  { x: 3.22, z: 0.17, r: 0.29 },
   { x: -2.93, z: -1.97, r: 0.22 },
   { x: 0.9, z: 3.19, r: 0.2 },
-  { x: 3.6, z: -0.9, r: 0.26 },
   { x: -0.2, z: -3.3, r: 0.24 },
   { x: 2.9, z: 2.2, r: 0.22 },
   { x: -3.3, z: -0.2, r: 0.26 },
@@ -1904,8 +2025,11 @@ const COLLIDERS = [
   { x: -5.6, z: -0.4, r: 0.3 },
   // 篝火与木桶
   { x: FIRE.x, z: FIRE.z, r: 0.42 },
-  { x: houseToWorld(0.8, 0.3).x, z: houseToWorld(0.8, 0.3).z, r: 0.26 },
+  { x: houseToWorld(0.95, 0.22).x, z: houseToWorld(0.95, 0.22).z, r: 0.26 },
 ];
+// 外圈新区域的树干和石头碰撞
+for (const q of OUTER_TREES) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
+for (const q of OUTER_ROCKS) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
 
 const HOUSE_FLOOR_Y = HOUSE.baseY + HOUSE.floorLocal * HOUSE.S;
 
@@ -1928,7 +2052,7 @@ function waterDepthAt(x, z) {
   if (px * px + pz * pz < 1) return Math.max(0, WL - g);
   const along = x * STREAM_DIR[0] + z * STREAM_DIR[2];
   const lateral = x * STREAM_SIDE[0] + z * STREAM_SIDE[2];
-  if (along > 3.2 && along < 6.0 && Math.abs(lateral) < 0.42) {
+  if (along > 3.2 && along < ISLE_R - 0.25 && Math.abs(lateral) < 0.42) {
     return Math.max(0, terrainY(x, z) + 0.04 - g);
   }
   return 0;
@@ -2018,7 +2142,7 @@ player.ground = groundAt(player.x, player.z);
 /* ---------- state + camera + input ---------- */
 
 const CAM_LOOK = [0, -1.35, 0];
-let DEFAULT_CAM = { az: 0.04, el: 0.34, dist: 15 };
+let DEFAULT_CAM = { az: 0.04, el: 0.34, dist: 48 };
 const cam = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.dist };
 const camTarget = { az: DEFAULT_CAM.az, el: DEFAULT_CAM.el, dist: DEFAULT_CAM.dist };
 
@@ -2251,7 +2375,7 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (pointers.size >= 2) {
     const d = pinchDistance();
     if (pinchPrev > 0 && d > 0) {
-      camTarget.dist = Math.max(8, Math.min(26, camTarget.dist * (pinchPrev / d)));
+      camTarget.dist = Math.max(8, Math.min(70, camTarget.dist * (pinchPrev / d)));
     }
     pinchPrev = d;
   }
@@ -2279,7 +2403,7 @@ canvas.addEventListener('wheel', (e) => {
   if (state.mode !== 'orbit') return;
   e.preventDefault();
   const dy = landscapeOn ? e.deltaX : e.deltaY;
-  camTarget.dist = Math.max(8, Math.min(26, camTarget.dist * Math.exp(dy * 0.0012)));
+  camTarget.dist = Math.max(8, Math.min(70, camTarget.dist * Math.exp(dy * 0.0012)));
   hideHint();
 }, { passive: false });
 
@@ -2476,7 +2600,7 @@ function pickFlower(i) {
 
 const INTERACTABLES = [
   {
-    x: doorHingeW.x, z: doorHingeW.z, r: 0.9,
+    x: doorHingeW.x, z: doorHingeW.z, r: 1.45,
     zone: () => {
       const hl = houseLocal(player.x, player.z);
       return hl.z > 0.33 && Math.abs(hl.x) < 0.55;
@@ -4898,7 +5022,10 @@ window.addEventListener('orientationchange', () => { resizePending = true; });
 resize();
 {
   const aspect0 = canvas.width / Math.max(1, canvas.height);
-  const dist0 = aspect0 < 0.8 ? 15 : 17.5;
+  // 根据纵横比把相机拉远到能装下整座大岛
+  const tanH = aspect0 >= 1 ? Math.tan((22 * Math.PI) / 180) * aspect0 : Math.tan((25 * Math.PI) / 180);
+  const distNeed = (ISLE_R + 1.3) / tanH / Math.cos(0.34);
+  const dist0 = Math.max(aspect0 < 0.8 ? 48 : 42, Math.min(78, distNeed));
   DEFAULT_CAM = { az: 0.04, el: 0.34, dist: dist0 };
   cam.az = camTarget.az = DEFAULT_CAM.az;
   cam.el = camTarget.el = DEFAULT_CAM.el;
@@ -5185,7 +5312,7 @@ function render(time) {
   gl.uniform3fv(mainLoc.uSkyAmbient, cur.skyAmbient);
   gl.uniform3fv(mainLoc.uGroundAmbient, cur.groundAmbient);
   gl.uniform3fv(mainLoc.uFogColor, cur.fog);
-  gl.uniform1f(mainLoc.uFogDensity, 0.016);
+  gl.uniform1f(mainLoc.uFogDensity, fp ? 0.012 : 0.0045);
   gl.uniform1f(mainLoc.uTime, time);
 
   // 火把照明：挑离镜头最近的几支火把作为点光源（有照明距离）
@@ -5459,7 +5586,7 @@ function render(time) {
     const px = Math.cos(sat.angle) * sat.radius;
     const pz = Math.sin(sat.angle) * sat.radius;
     const py = sat.baseY + Math.sin(time * 0.8 + 1.3) * 0.16;
-    drawMesh(satelliteMesh, M4.model(px, py, pz, -sat.angle, 0.82), {});
+    drawMesh(satelliteMesh, M4.model(px, py, pz, -sat.angle, 1.5), {});
   }
 
   // 白天与晨昏：盘旋的飞鸟和花丛边的蝴蝶
