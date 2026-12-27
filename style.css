@@ -808,7 +808,7 @@ body.immersive .sheet {
 #devPanel { z-index: 30; }
 .dev-save-hint { color: #9fd3ff; text-align: center; margin: -8px 0 12px; }
 
-/* ---------- 小屋里的电脑：我的世界页面 + 全屏模式的退出按钮 ---------- */
+/* ---------- 小屋里的电脑：桌面系统 + 手机 + 全屏模式的退出按钮 ---------- */
 .pc-page {
   position: absolute;
   inset: 0;
@@ -816,47 +816,40 @@ body.immersive .sheet {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px;
   background: radial-gradient(circle at 50% 32%, rgba(24, 46, 80, 0.84), rgba(4, 8, 16, 0.94));
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
 .pc-page[hidden] { display: none; }
-.pc-window {
-  width: min(460px, 100%);
-  max-height: 100%;
-  overflow: hidden;
+.pc-desktop {
+  width: min(640px, 100%);
+  height: min(520px, 100%);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   border-radius: 16px;
   border: 1px solid rgba(150, 205, 255, 0.38);
-  background: #101a2c;
+  background: #0d1524;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
 }
-.pc-bar {
+.pc-menubar {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  background: #1d2c46;
+  padding: 7px 10px;
+  background: #182640;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(255, 255, 255, 0.78);
 }
-.pc-dots { letter-spacing: 3px; color: #7fb6ff; font-size: 10px; }
-.pc-url {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.pc-brand { font-weight: 900; color: #8fe0ff; white-space: nowrap; }
+.pc-spec { flex: 1; min-width: 0; color: rgba(255, 255, 255, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.pc-clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pc-close {
   width: 30px;
   height: 30px;
+  flex: 0 0 30px;
   border-radius: 50%;
   border: 0;
   background: rgba(255, 255, 255, 0.1);
@@ -864,50 +857,414 @@ body.immersive .sheet {
   font: inherit;
   cursor: pointer;
 }
-.pc-enter {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 100%;
+.pc-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pc-home {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(circle at 80% 16%, rgba(255, 236, 170, 0.75) 0, rgba(255, 236, 170, 0) 26%),
+    linear-gradient(180deg, #1c3a6b 0%, #3a70ad 44%, #7cb5d6 58%, #3f7a53 59%, #1f4f37 100%);
+}
+.pc-wall-title {
+  margin: 12px 14px 2px;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.pc-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px 4px;
+  padding: 10px 10px 16px;
+  align-content: start;
+}
+.app-icon {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 2px;
   border: 0;
-  background: linear-gradient(180deg, #1c3352 0%, #0f2038 100%);
+  border-radius: 10px;
+  background: transparent;
   color: #fff;
   font: inherit;
-  padding: 22px 18px 20px;
+  font-size: 11.5px;
+  line-height: 1.15;
+  cursor: pointer;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  transition: background 0.15s ease;
+}
+.app-icon:active { background: rgba(255, 255, 255, 0.12); transform: scale(0.97); }
+.app-ico {
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: var(--app-color, #3f8fd6);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.22), 0 4px 10px rgba(0, 0, 0, 0.35);
+  font-size: 24px;
+  line-height: 1;
+}
+.app-badge {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 6px);
+  min-width: 16px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.4;
+  text-shadow: none;
+}
+.pc-app-view, .phone-app-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 14, 26, 0.96);
+  color: #eaf2ff;
+}
+.pc-app-view[hidden], .phone-app-view[hidden] { display: none; }
+.pc-app-bar, .phone-app-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex: 0 0 auto;
+}
+.pc-back {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pc-app-title, .phone-app-title { font-size: 13px; font-weight: 800; white-space: nowrap; }
+.pc-app-meta { margin-left: auto; min-width: 0; font-size: 10.5px; color: #9fd3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-app-body, .phone-app-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 11px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.pc-taskbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  height: 28px;
+  background: rgba(0, 0, 0, 0.42);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.pc-start { font-weight: 800; color: #8fe0ff; }
+.pc-task-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 我的世界应用页 */
+.mc-app {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 9px;
-  cursor: pointer;
+  padding: 18px 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1c3352 0%, #0f2038 100%);
+  border: 1px solid rgba(150, 205, 255, 0.22);
+  text-align: center;
 }
-.pc-enter:active { transform: scale(0.99); }
-.pc-sub { font-size: 11px; letter-spacing: 3px; color: #9fd3ff; }
-.pc-blocks { display: flex; gap: 3px; margin: 2px 0; }
-.pc-blocks i {
-  width: 24px;
-  height: 24px;
-  display: block;
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.18);
-}
-.pc-logo {
-  font-size: 34px;
-  font-weight: 900;
-  letter-spacing: 2px;
-  color: #eef7e6;
-  text-shadow: 3px 3px 0 #3a2a1a, 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-.pc-play {
-  margin-top: 4px;
-  padding: 11px 24px;
+.mc-sub { font-size: 10.5px; letter-spacing: 3px; color: #9fd3ff; }
+.mc-blocks { display: flex; gap: 3px; margin: 2px 0; }
+.mc-blocks i { width: 22px; height: 22px; display: block; border-radius: 3px; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.18); }
+.mc-logo { font-size: 30px; font-weight: 900; letter-spacing: 2px; color: #eef7e6; text-shadow: 3px 3px 0 #3a2a1a; }
+.mc-play-btn {
+  margin-top: 2px;
+  padding: 10px 20px;
   border-radius: 12px;
   border: 2px solid #7fe08a;
   background: #3f9b4a;
-  box-shadow: 0 5px 0 #26612f;
-  font-size: 16px;
+  box-shadow: 0 4px 0 #26612f;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
   font-weight: 900;
   letter-spacing: 1px;
+  cursor: pointer;
 }
-.pc-tip { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.mc-play-btn:disabled { opacity: 0.5; }
+.mc-tip { font-size: 10.5px; color: rgba(255, 255, 255, 0.55); }
+
+/* 聊天 / 短信应用 */
+.im-app { display: flex; flex-direction: column; height: 100%; min-height: 230px; gap: 8px; }
+.im-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.im-title { font-size: 13px; font-weight: 800; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-linkbtn {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.im-hint { font-size: 11.5px; color: rgba(255, 255, 255, 0.55); line-height: 1.6; }
+.im-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.im-contact {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.im-avatar {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #3f6f9c;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.im-contact-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-contact-status { font-size: 10px; color: rgba(255, 255, 255, 0.5); white-space: nowrap; }
+.im-contact.online .im-contact-status { color: #7fe08a; }
+.im-msgs { flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px; }
+.im-msg { max-width: 82%; padding: 6px 9px; border-radius: 10px; font-size: 12px; line-height: 1.45; word-break: break-word; }
+.im-msg.me { align-self: flex-end; background: #3f8f5a; color: #fff; border-bottom-right-radius: 3px; }
+.im-msg.peer { align-self: flex-start; background: #263349; color: #eaf2ff; border-bottom-left-radius: 3px; }
+.im-msg small { display: block; margin-top: 2px; font-size: 9.5px; opacity: 0.6; }
+.im-input-row { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; }
+.im-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.im-send {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 0;
+  background: #3f8fd6;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.im-send.wechat { background: #1fbf5f; }
+.im-send.qq { background: #2b8cf0; }
+.im-send.sms { background: #e0962e; }
+.im-empty { padding: 12px 4px; }
+
+/* 设置 / 此电脑 / 浏览器 / 计算器 / 记事本 / 相册 */
+.app-block { display: flex; flex-direction: column; gap: 7px; }
+.app-h { margin: 0 0 2px; font-size: 14px; font-weight: 900; color: #fff; }
+.app-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+}
+.app-row span:first-child { color: rgba(255, 255, 255, 0.62); }
+.app-row span:last-child { text-align: right; }
+.app-btn {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.app-btn.primary { background: #3f8fd6; border-color: #3f8fd6; }
+.app-tip { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.wiki-list { margin: 4px 0 0; padding-left: 18px; }
+.wiki-list li { margin-bottom: 4px; }
+.calc-app { display: flex; flex-direction: column; gap: 8px; max-width: 250px; margin: 0 auto; }
+.calc-display {
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.calc-key {
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.calc-key.op { background: rgba(63, 143, 214, 0.55); }
+.calc-key.eq { grid-column: span 2; background: #3f9b4a; }
+.notes-area {
+  width: 100%;
+  min-height: 210px;
+  box-sizing: border-box;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+  color: #eaf2ff;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+}
+.gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gallery-card {
+  min-height: 86px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 11px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.gallery-card b { font-size: 26px; line-height: 1; }
+.gallery-card.g1 { background: linear-gradient(180deg, #3a70ad, #f0b070); }
+.gallery-card.g2 { background: linear-gradient(180deg, #22415f, #4f8a58); }
+.gallery-card.g3 { background: linear-gradient(180deg, #2a2a3e, #6c5b7b); }
+.gallery-card.g4 { background: linear-gradient(180deg, #3f7a53, #9fd3ff); }
+
+/* 手机 */
+.phone-page {
+  position: absolute;
+  inset: 0;
+  z-index: 49;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(3, 6, 12, 0.68);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.phone-page[hidden] { display: none; }
+.phone-frame {
+  width: min(320px, 100%);
+  height: min(660px, 100%);
+  display: flex;
+  flex-direction: column;
+  padding: 7px 8px 7px;
+  border-radius: 32px;
+  background: linear-gradient(160deg, #2a2f38, #0c0f14);
+  border: 2px solid #454c58;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), inset 0 0 0 2px #07090c;
+}
+.phone-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 14px 6px;
+  font-size: 10px;
+  color: #cfd8e3;
+  flex: 0 0 auto;
+}
+.phone-notch {
+  width: 72px;
+  height: 16px;
+  border-radius: 999px;
+  background: #05070a;
+  border: 1px solid #1a1f27;
+}
+.phone-screen { position: relative; flex: 1; min-height: 0; border-radius: 22px; overflow: hidden; background: #0b1526; }
+.phone-home {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 10px 14px;
+  background:
+    radial-gradient(circle at 75% 18%, rgba(255, 220, 150, 0.55) 0, rgba(255, 220, 150, 0) 28%),
+    linear-gradient(180deg, #172b52 0%, #2c5a8e 45%, #5f94b8 62%, #2a5a45 66%, #183d2c 100%);
+}
+.phone-wall-title { text-align: center; font-size: 10.5px; letter-spacing: 3px; color: rgba(255, 255, 255, 0.62); margin-top: 4px; }
+.phone-clock-big { text-align: center; margin: 6px 0 4px; font-size: 38px; font-weight: 300; letter-spacing: 2px; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); font-variant-numeric: tabular-nums; }
+.phone-icon-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 4px; margin-top: 8px; }
+.phone-icon-grid .app-icon { font-size: 10.5px; padding: 4px 1px; }
+.phone-icon-grid .app-ico { width: 46px; height: 46px; font-size: 23px; border-radius: 14px; }
+.phone-bottom { flex: 0 0 auto; padding-top: 7px; }
+.phone-close {
+  width: 100%;
+  padding: 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
 
 .pc-exit-btn {
   position: absolute;
@@ -936,6 +1293,19 @@ body.pc-mc .sheet,
 body.pc-mc .flower-badge,
 body.pc-mc .explore-summary {
   display: none !important;
+}
+@media (max-width: 380px) {
+  .pc-icon-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+  .app-ico { width: 42px; height: 42px; font-size: 22px; }
+}
+@media (max-height: 480px) {
+  .pc-menubar { padding: 5px 8px; font-size: 11px; }
+  .pc-desktop { height: 100%; }
+  .pc-icon-grid { padding: 6px 8px 10px; gap: 4px; }
+  .app-icon { font-size: 10.5px; }
+  .phone-frame { height: 100%; border-radius: 22px; }
+  .phone-clock-big { font-size: 26px; margin: 2px 0; }
+  .phone-notch { height: 12px; width: 60px; }
 }
 
 /* ---------- 设置面板（帧率 / 画质 / 视野 / 灵敏度） ---------- */
