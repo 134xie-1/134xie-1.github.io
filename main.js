@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=45';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=45';
+import { mqttConnect, ntfyConnect } from './net.js?v=46';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=46';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1081,6 +1081,8 @@ function buildPondDetails() {
   }
 }
 
+// 可砍伐的树：砍倒后 5 秒重新长出来（所有树单独合并成一个动态网格）
+const TREES = [];
 function addTrees() {
   const list = [
     [0.07, 2.85, 0.9, 47],
@@ -1095,11 +1097,12 @@ function addTrees() {
     [-5.7, -1.9, 1.0, 97],
   ];
   for (const [x, z, s, seed] of list) {
-    addPine(wb, x, terrainY(x, z) - 0.02, z, s, seed);
+    TREES.push({ x, z, baseY: terrainY(x, z) - 0.02, s, seed, cr: 0.11 + s * 0.04 });
   }
   for (const q of OUTER_TREES) {
-    addPine(wb, q.x, terrainY(q.x, q.z) - 0.02, q.z, q.s, q.seed);
+    TREES.push({ x: q.x, z: q.z, baseY: terrainY(q.x, q.z) - 0.02, s: q.s, seed: q.seed, cr: q.cr });
   }
+  TREES.forEach((tr, i) => { tr.i = i; tr.alive = true; tr.respawnAt = 0; });
 }
 
 function buildCloud(seed) {
@@ -1409,6 +1412,21 @@ function upload(builder) {
 }
 
 const worldMesh = upload(wb);
+
+// 树的动态网格（只有树的状态变化时才重建，平时 1 次绘制）
+let treeMesh = null;
+function buildTreeBuilder() {
+  const b = makeBuilder();
+  for (const tr of TREES) if (tr.alive) addPine(b, tr.x, tr.baseY, tr.z, tr.s, tr.seed);
+  return b;
+}
+function rebuildTreeMesh() {
+  const m = upload(buildTreeBuilder());
+  if (treeMesh) { try { gl.deleteBuffer(treeMesh.buf); } catch (err) { /* ignore */ } }
+  treeMesh = m;
+}
+rebuildTreeMesh();
+
 const glowMesh = upload(gb);
 const waterfallMesh = upload(wfb);
 const satelliteMesh = upload(buildSatellite());
@@ -2000,17 +2018,7 @@ const player = {
 
 // 草丛、树冠、花都可以直接穿过；只有树干、石头、篝火、木桶有碰撞
 const COLLIDERS = [
-  // 树干（细，树冠可以走过去）
-  { x: 0.07, z: 2.85, r: 0.11 },
-  { x: -3.4, z: -0.7, r: 0.11 },
-  { x: -3.2, z: 1.9, r: 0.13 },
-  { x: 0.9, z: 3.3, r: 0.11 },
-  { x: -1.6, z: 3.2, r: 0.11 },
-  { x: 4.8, z: 2.6, r: 0.13 },
-  { x: -5.2, z: 0.9, r: 0.12 },
-  { x: -2.6, z: -4.6, r: 0.11 },
-  { x: 5.0, z: -1.2, r: 0.12 },
-  { x: -5.7, z: -1.9, r: 0.12 },
+  // 树干（细，树冠可以走过去）——由下面的 TREES 统一生成碰撞
   // 石头
   { x: -1.04, z: 2.7, r: 0.24 },
   { x: -2.93, z: -1.97, r: 0.22 },
@@ -2027,8 +2035,8 @@ const COLLIDERS = [
   { x: FIRE.x, z: FIRE.z, r: 0.42 },
   { x: houseToWorld(0.95, 0.22).x, z: houseToWorld(0.95, 0.22).z, r: 0.26 },
 ];
-// 外圈新区域的树干和石头碰撞
-for (const q of OUTER_TREES) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
+// 树干碰撞（砍倒后暂时消失，重新长出来后恢复）和石头碰撞
+for (const tr of TREES) COLLIDERS.push({ x: tr.x, z: tr.z, r: tr.cr, tree: tr.i });
 for (const q of OUTER_ROCKS) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
 
 const HOUSE_FLOOR_Y = HOUSE.baseY + HOUSE.floorLocal * HOUSE.S;
@@ -2114,6 +2122,7 @@ function blocked(x, z) {
   }
   for (let i = 0; i < COLLIDERS.length; i++) {
     const c = COLLIDERS[i];
+    if (c.tree !== undefined && !TREES[c.tree].alive) continue;
     if (Math.hypot(x - c.x, z - c.z) < c.r + PLAYER_R) return true;
   }
   // 小屋：外墙厚度带 + 门洞 + 室内家具
@@ -2598,6 +2607,49 @@ function pickFlower(i) {
   else toast('采到一朵小花 🌼');
 }
 
+// 砍树：一棵树掉 5 个木料，5 秒后重新长出来
+function chopTree(i) {
+  const tr = TREES[i];
+  if (!tr || !tr.alive || state.world !== 'isle') return;
+  tr.alive = false;
+  tr.respawnAt = performance.now() + 5000;
+  rebuildTreeMesh();
+  swingAt = performance.now();
+  invAdd('wood', 5);
+  spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 12);
+  sfx('break');
+  vibrate();
+  toast('砍倒一棵树，获得木料 ×5 🪵');
+  if (net.status === 'on') netSend({ t: 'tree', i });
+}
+// 攻击/挖掘键：面前近距离的树也能砍（前方有丧尸或玩家时不抢攻击）
+function treeInFront() {
+  if (state.world !== 'isle') return -1;
+  const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  for (const zb of zombies) {
+    const dx = zb.x - player.x, dz = zb.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) return -1;
+  }
+  for (const pr of net.peers.values()) {
+    if (pr.w && pr.w !== state.world) continue;
+    const dx = pr.x - player.x, dz = pr.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) return -1;
+  }
+  let best = -1, bestD = 1e9;
+  for (const tr of TREES) {
+    if (!tr.alive) continue;
+    if (Math.abs(tr.baseY - player.ground) > 1.2) continue;
+    const dx = tr.x - player.x, dz = tr.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 1.65 || d < 0.01) continue;
+    if ((dx * fx + dz * fz) / d < 0.35) continue;
+    if (d < bestD) { bestD = d; best = tr.i; }
+  }
+  return best;
+}
+
 const INTERACTABLES = [
   {
     x: doorHingeW.x, z: doorHingeW.z, r: 1.45,
@@ -2619,6 +2671,16 @@ flowerMeshes.forEach((f, i) => {
     label: () => '采下这朵花',
     act: () => pickFlower(i),
     active: () => !f.picked,
+  });
+});
+// 旁边的树：靠近显示「砍树 +5🪵」
+TREES.forEach((tr) => {
+  INTERACTABLES.push({
+    x: tr.x, z: tr.z, r: 1.1,
+    zone: () => !inHouse(),
+    active: () => tr.alive,
+    label: () => '砍树 +5🪵',
+    act: () => chopTree(tr.i),
   });
 });
 
@@ -2695,6 +2757,11 @@ function attackHit() {
   if (state.mode !== 'first' || sleepAnim || journalOpen) return;
   if (targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     mineSwing();
+    return;
+  }
+  const treeHit = treeInFront();
+  if (treeHit >= 0) {
+    chopTree(treeHit);
     return;
   }
   if (pvpActive) {
@@ -3009,6 +3076,14 @@ function netHandleMessage(topic, payload) {
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
+  } else if (msg.t === 'tree') {
+    const tr = TREES[msg.i];
+    if (tr && tr.alive) {
+      tr.alive = false;
+      tr.respawnAt = performance.now() + 5000;
+      rebuildTreeMesh();
+      spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 10);
+    }
   } else if (msg.t === 'block') {
     const b = blockByKeyAny(msg.key);
     if (!b) return;
@@ -4839,6 +4914,20 @@ setInterval(() => {
       spawnShards(b, 6);
     }
   }
+  // 砍倒的树：5 秒后重新长出来（如果玩家正站在树桩位置，就稍微等一等再长）
+  let treeRespawned = false;
+  for (const tr of TREES) {
+    if (!tr.alive && tr.respawnAt && now > tr.respawnAt) {
+      if (state.world === 'isle' && Math.hypot(player.x - tr.x, player.z - tr.z) < tr.cr + PLAYER_R + 0.08) {
+        tr.respawnAt = now + 400;
+        continue;
+      }
+      tr.alive = true;
+      tr.respawnAt = 0;
+      treeRespawned = true;
+    }
+  }
+  if (treeRespawned) rebuildTreeMesh();
   targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null;
   pvpActive = state.mode === 'first';
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
@@ -5339,6 +5428,7 @@ function render(time) {
   gl.uniform1f(mainLoc.uTorchPower, 0.35 + 0.9 * cur.windowGlow);
 
   drawMesh(worldMesh, IDENTITY, {});
+  if (treeMesh) drawMesh(treeMesh, IDENTITY, {});
   if (MC.built && state.world === 'mc') {
     if (mcDirty) mcRebuildMesh();
     if (mcMesh) drawMesh(mcMesh, IDENTITY, {});
@@ -6548,6 +6638,10 @@ window.__isle = {
     autoBtn.setAttribute('aria-pressed', String(autoOrbit));
   },
   trigger,
+  chopTree,
+  get trees() { return TREES.map((tr) => ({ x: tr.x, z: tr.z, s: tr.s, alive: tr.alive, respawnIn: tr.respawnAt ? Math.round(tr.respawnAt - performance.now()) : 0 })); },
+  get treeMeshCount() { return treeMesh ? treeMesh.count : 0; },
+  treeInFront,
   toggleDoor,
   toggleLamp,
   toggleFire,
