@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=40">
+  <link rel="stylesheet" href="./style.css?v=41">
 </head>
 <body>
   <div id="app">
@@ -32,6 +32,7 @@
     <button id="landBtn2" class="exit-btn land-fs-btn" type="button" hidden aria-label="切换横竖屏">横</button>
 
     <div id="hint" class="hint">单指拖动旋转 · 双指缩放 · 点「上岛」去走走</div>
+    <div id="fpsChip" class="fps-chip" hidden>-- FPS</div>
 
     <div id="hurtFlash" class="hurt-flash"></div>
     <div id="hpWrap" class="hp-wrap" hidden><div id="hpFill" class="hp-fill"></div></div>
@@ -144,7 +145,7 @@
       <div class="splash-author">作者 134xie</div>
       <div class="splash-sub">采花 · 挖矿 · 建造 · 联机</div>
       <div class="splash-load"><i></i></div>
-      <div id="splashVersion" class="splash-version">版本 v40</div>
+      <div id="splashVersion" class="splash-version">版本 v41</div>
     </div>
 
     <div id="menu" class="menu-overlay" hidden>
@@ -155,6 +156,7 @@
 
         <div class="menu-sound-row">
           <button id="soundBtn" class="menu-btn" type="button">🔊 音效：开</button>
+          <button id="settingsBtn" class="menu-btn" type="button">⚙️ 设置</button>
           <button id="devBtn" class="menu-btn" type="button">🧪 开发者模式</button>
         </div>
         <div id="devSaveHint" class="menu-hint dev-save-hint" hidden>🧪 开发者存档进行中（独立存档，不影响正式存档）· 关闭开发者模式后自动删除</div>
@@ -182,7 +184,7 @@
         </div>
 
         <button id="menuCloseBtn" class="menu-btn wide" type="button">进入小岛</button>
-        <div id="menuVersion" class="menu-version">版本 v40</div>
+        <div id="menuVersion" class="menu-version">版本 v41</div>
       </div>
     </div>
 
@@ -212,6 +214,45 @@
           <button id="devPassOk" class="menu-btn primary" type="button">确定</button>
         </div>
         <div id="devPassMsg" class="menu-hint"></div>
+      </div>
+    </div>
+
+    <div id="settingsPanel" class="net-panel settings-panel" hidden>
+      <div class="net-card settings-card">
+        <button id="settingsCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
+        <div class="net-title">⚙️ 设置</div>
+        <div class="set-block">
+          <div class="set-label">帧率上限 <span id="fpsNow" class="set-val">-- FPS</span></div>
+          <div class="set-chips" id="fpsChips">
+            <button class="set-chip" data-fps="30" type="button">30帧</button>
+            <button class="set-chip" data-fps="60" type="button">60帧</button>
+            <button class="set-chip" data-fps="120" type="button">120帧</button>
+            <button class="set-chip" data-fps="165" type="button">165帧</button>
+            <button class="set-chip" data-fps="185" type="button">185帧</button>
+          </div>
+          <div id="fpsNote" class="menu-hint">本机屏幕刷新率检测中…</div>
+        </div>
+        <div class="set-block">
+          <div class="set-label">画质</div>
+          <div class="set-chips" id="qualityChips">
+            <button class="set-chip" data-q="low" type="button">轻量</button>
+            <button class="set-chip" data-q="normal" type="button">标准</button>
+            <button class="set-chip" data-q="high" type="button">高清</button>
+          </div>
+          <div id="qualityNote" class="menu-hint">轻量：降低渲染分辨率并关闭额外特效，帧率更高</div>
+        </div>
+        <div class="set-block">
+          <div class="set-label">第一人称视野 <span id="fovVal" class="set-val">80°</span></div>
+          <input id="fovRange" class="set-range" type="range" min="60" max="100" step="5" value="80">
+        </div>
+        <div class="set-block">
+          <div class="set-label">视角灵敏度 <span id="sensVal" class="set-val">1.0×</span></div>
+          <input id="sensRange" class="set-range" type="range" min="0.4" max="2" step="0.1" value="1">
+        </div>
+        <div class="set-block set-row">
+          <div class="set-label">显示帧率</div>
+          <button id="showFpsBtn" class="menu-btn" type="button">关闭</button>
+        </div>
       </div>
     </div>
 
@@ -279,6 +320,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=40"></script>
+  <script type="module" src="./main.js?v=41"></script>
 </body>
 </html>
