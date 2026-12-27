@@ -1751,3 +1751,54 @@ body.landscape .place-btn { right: calc(84px + var(--s-right)); bottom: calc(124
   .stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 10px; }
 }
 body.landscape .stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 10px; }
+
+/* ---------- 面板适配横屏：卡片可滚动 + 合成台滚动按钮 ---------- */
+.net-card {
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.net-card::-webkit-scrollbar { width: 4px; }
+.net-card::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 4px; }
+
+.craft-scroll-btns {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 2;
+}
+
+.scroll-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 30, 52, 0.85);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.scroll-btn:active { transform: scale(0.92); background: rgba(80, 130, 200, 0.6); }
+
+@media (orientation: landscape) {
+  .net-panel { padding: 6px; }
+  .craft-list { gap: 6px; }
+  .craft-item { padding: 7px 10px; }
+  .net-card { padding: 12px; gap: 8px; }
+}
+body.landscape .net-panel { padding: 6px; }
+body.landscape .craft-item { padding: 7px 10px; }
+body.landscape .net-card { padding: 12px; gap: 8px; max-height: 100%; }
