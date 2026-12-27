@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=33">
+  <link rel="stylesheet" href="./style.css?v=34">
 </head>
 <body>
   <div id="app">
@@ -41,7 +41,13 @@
     <div id="toast" class="toast" hidden></div>
     <div id="fade" class="fade"></div>
 
-    <div id="crosshair" class="crosshair" hidden><span></span></div>
+    <div id="crosshair" class="crosshair" hidden>
+      <span></span>
+      <div id="atkCd" class="atk-cd" aria-hidden="true">
+        <div class="sword base"><i class="s-hilt"></i><i class="s-guard"></i><i class="s-blade"></i><i class="s-tip"></i></div>
+        <div class="sword fill" id="atkCdFill"><i class="s-hilt"></i><i class="s-guard"></i><i class="s-blade"></i><i class="s-tip"></i></div>
+      </div>
+    </div>
 
     <div id="fpUI" class="fp-ui" hidden>
       <div id="stick" class="stick" aria-label="移动摇杆">
@@ -216,6 +222,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=33"></script>
+  <script type="module" src="./main.js?v=34"></script>
 </body>
 </html>
