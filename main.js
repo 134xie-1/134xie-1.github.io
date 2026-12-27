@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=38';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=38';
+import { mqttConnect, ntfyConnect } from './net.js?v=39';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=39';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3436,6 +3436,10 @@ let curTool = 'hand';
 let devMode = false;
 let creative = false;
 const DEV_PASSWORD = '134xie';
+// 开发者存档：独立于正式存档（验证密码后新建，关闭开发者模式时删除，存档键 devsave）
+const DEV_SAVE_KEY = 'devsave';
+const DEV_SLOT = -2; // activeSlot 为 -2 表示当前正在开发者存档里
+let devReturn = null; // 进入开发者模式前的正式现场，关闭时原样恢复
 // 攻击冷却：0 → 1 回满（约 1 秒）；回满时下一击伤害 ×2
 let atkCd = 1;
 const ATK_CD_TIME = 1.0;
@@ -3842,6 +3846,13 @@ function zombieGroundAt(x, z) {
   }
   return terrainY(x, z);
 }
+// 安全屋：浮空岛上的小屋是丧尸禁区（含墙体和一圈余量，丧尸不能进入/穿过）
+function zombieInSafeHouse(x, z) {
+  if (state.world !== 'isle') return false;
+  const hl = houseLocal(x, z);
+  const WR = 0.085;
+  return Math.abs(hl.x) < 0.62 + 0.1 + WR && hl.z > -0.48 - 0.1 - WR && hl.z < 0.48 + 0.1 + WR;
+}
 function spawnZombie() {
   if (zombies.length >= Z_MAX) return;
   for (let tryI = 0; tryI < 8; tryI++) {
@@ -3853,7 +3864,7 @@ function spawnZombie() {
       if (Math.abs(x) > MC.half - 0.4 || Math.abs(z) > MC.half - 0.4) continue;
     } else {
       if (Math.hypot(x, z) > ISLE_R - 0.7) continue;
-      if (Math.abs(x) < 0.95 && Math.abs(z) < 0.8) continue; // 别刷在小屋里
+      if (zombieInSafeHouse(x, z)) continue; // 别刷在安全屋里
       if (waterDepthAt(x, z) > 0.15) continue;
     }
     zombies.push({ x, z, y: zombieGroundAt(x, z), yaw: 0, hp: 20, atkCd: 0.8, hurt: 0, anim: 0, mv: false });
@@ -3877,15 +3888,23 @@ function zombieTick(dt) {
     zb.yaw = Math.atan2(dx, -dz);
     if (d > 0.5) {
       const sp = 0.55;
-      zb.x += (dx / d) * sp * dt;
-      zb.z += (dz / d) * sp * dt;
+      let nx = zb.x + (dx / d) * sp * dt;
+      let nz = zb.z + (dz / d) * sp * dt;
       if (state.world === 'mc') {
-        zb.x = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, zb.x));
-        zb.z = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, zb.z));
+        nx = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, nx));
+        nz = Math.max(-MC.half + 0.2, Math.min(MC.half - 0.2, nz));
       } else {
-        const rr = Math.hypot(zb.x, zb.z);
-        if (rr > ISLE_R - 0.45) { zb.x *= (ISLE_R - 0.45) / rr; zb.z *= (ISLE_R - 0.45) / rr; }
+        const rr = Math.hypot(nx, nz);
+        if (rr > ISLE_R - 0.45) { nx *= (ISLE_R - 0.45) / rr; nz *= (ISLE_R - 0.45) / rr; }
+        // 安全屋挡路：不能进屋；被墙挡住时试着沿墙滑动绕行
+        if (zombieInSafeHouse(nx, nz)) {
+          if (!zombieInSafeHouse(nx, zb.z)) nz = zb.z;
+          else if (!zombieInSafeHouse(zb.x, nz)) nx = zb.x;
+          else { nx = zb.x; nz = zb.z; }
+        }
       }
+      zb.x = nx;
+      zb.z = nz;
       zb.mv = true;
       zb.anim += dt * 7;
     } else {
@@ -3894,7 +3913,8 @@ function zombieTick(dt) {
     zb.y = zombieGroundAt(zb.x, zb.z);
     if (d < 0.62 && zb.atkCd <= 0) {
       zb.atkCd = 1.0;
-      if (state.mode === 'first' && !sleepAnim) pvpTakeHit(8, '丧尸');
+      // 玩家在安全屋里时，丧尸隔着墙也伤不到
+      if (state.mode === 'first' && !sleepAnim && !(state.world === 'isle' && inHouse())) pvpTakeHit(8, '丧尸');
     }
   }
 }
@@ -4634,7 +4654,26 @@ async function boot() {
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
   try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
   try { if ((await myStore.get('world')) === 'mc') setWorld('mc', true); } catch (err) { /* ignore */ }
-  try { if (await myStore.get('devMode')) setDevMode(true, true); } catch (err) { /* ignore */ }
+  try {
+    if (await myStore.get('devMode')) {
+      const ds = await myStore.get(DEV_SAVE_KEY);
+      if (ds && typeof ds === 'object') {
+        const dw = ds.world === 'mc' ? 'mc' : 'isle';
+        const dr = ds.devRet && typeof ds.devRet === 'object' ? ds.devRet : null;
+        devReturn = {
+          slot: dr && Number.isInteger(dr.slot) ? dr.slot : -1,
+          world: dr && dr.world === 'mc' ? 'mc' : (dr && dr.world === 'isle' ? 'isle' : dw),
+          snapshot: null,
+        };
+        setWorld(dw, true);
+        applySave(ds);
+        setDevMode(true, true);
+        activeSlot = DEV_SLOT;
+      } else {
+        setDevMode(false, true); // 没有开发者存档：不保留开发者模式
+      }
+    }
+  } catch (err) { /* ignore */ }
   renderSoundBtn();
   renderCtrlModeBtn();
   renderGameCards();
@@ -5245,6 +5284,7 @@ function render(time) {
 
 let last = 0;
 let elapsed = 0;
+let wasInHouse = false;
 
 function advance(dt) {
   elapsed += dt;
@@ -5298,6 +5338,10 @@ function advance(dt) {
   for (const c of clouds) c.angle += dt * c.speed;
   sat.angle += dt * sat.speed;
   zombieTick(dt);
+  // 安全屋提示：夜里走进小屋
+  const inH = state.world === 'isle' && inHouse();
+  if (inH && !wasInHouse && timeIndex === 3) toast('🏠 安全屋：丧尸进不来');
+  wasInHouse = inH;
 }
 
 function frame(now) {
@@ -5383,16 +5427,21 @@ function setCreative(on, quiet) {
   renderCreativeBtns();
   if (!quiet) toast(creative ? '创造模式开启：放方块、合成都不消耗材料' : '创造模式关闭');
 }
-function setDevMode(on, quiet) {
-  devMode = !!on;
-  if (!devMode) creative = false;
-  document.body.classList.toggle('dev-mode', devMode);
+function renderDevUI() {
   const devBtn = document.getElementById('devBtn');
-  if (devBtn) devBtn.textContent = devMode ? '🧪 开发者模式：开' : '🧪 开发者模式';
+  if (devBtn) devBtn.textContent = devMode ? '🧪 关闭开发者模式' : '🧪 开发者模式';
+  const hint = document.getElementById('devSaveHint');
+  if (hint) hint.hidden = !devMode;
   const cb = document.getElementById('creativeBtn');
   const cbg = document.getElementById('creativeBagBtn');
   if (cb) cb.hidden = !devMode;
   if (cbg) cbg.hidden = !devMode;
+}
+function setDevMode(on, quiet) {
+  devMode = !!on;
+  if (!devMode) creative = false;
+  document.body.classList.toggle('dev-mode', devMode);
+  renderDevUI();
   if (!devMode) {
     const cp = document.getElementById('creativePanel');
     if (cp) cp.hidden = true;
@@ -5402,6 +5451,84 @@ function setDevMode(on, quiet) {
   renderCreativeBtns();
   try { myStore.set('devMode', devMode); } catch (err) { /* ignore */ }
   if (!quiet) toast(devMode ? '开发者模式已开启：🧪 创造 / 🎁 任意物品' : '开发者模式已关闭');
+}
+
+// 全新存档的初始数据（用于开发者存档：独立、干净的新开局）
+function freshSaveData(world) {
+  return {
+    v: 1,
+    world: world === 'mc' ? 'mc' : 'isle',
+    ts: Date.now(),
+    name: profile.name || net.myName || '岛民',
+    flowerCount: 0,
+    flowers: [],
+    done: {},
+    time: 1,
+    lampOn: true,
+    fireOn: false,
+    inv: {},
+    swordCrafted: false,
+    pickUpgraded: false,
+    satiety: 100,
+    player: { x: 0, z: 0, yaw: 0, pitch: world === 'mc' ? 0.04 : 0 },
+    broken: [],
+    placed: [],
+  };
+}
+
+// 验证密码通过后：单独开一个新的开发者存档并进入（正式存档完全不动）
+async function beginDevSave() {
+  devReturn = { slot: activeSlot >= 0 ? activeSlot : -1, world: state.world, snapshot: collectSave() };
+  const w = menuWorld === 'mc' ? 'mc' : 'isle';
+  setWorld(w, true);
+  activeSlot = -1;
+  applySave(freshSaveData(w));
+  activeSlot = DEV_SLOT;
+  setDevMode(true, true);
+  try {
+    const data = collectSave();
+    data.devRet = { slot: devReturn.slot, world: devReturn.world };
+    await myStore.set(DEV_SAVE_KEY, data);
+  } catch (err) { /* ignore */ }
+  closeMenu();
+  const dp = document.getElementById('devPanel');
+  if (dp) dp.hidden = true;
+  toast('开发者存档已开启（独立新存档）· 关闭开发者模式后自动删除');
+}
+
+// 不恢复现场地丢弃开发者存档（点了正式存档槽时用）
+async function dropDevSave() {
+  devReturn = null;
+  if (activeSlot === DEV_SLOT) activeSlot = -1;
+  if (devMode) setDevMode(false, true);
+  try { await myStore.remove(DEV_SAVE_KEY); } catch (err) { /* ignore */ }
+  renderDevUI();
+}
+
+// 关闭开发者模式：删除开发者存档，恢复进入前的正式存档现场
+async function closeDevMode() {
+  const ret = devReturn;
+  devReturn = null;
+  const wasDev = devMode;
+  if (activeSlot === DEV_SLOT) activeSlot = -1;
+  if (devMode) setDevMode(false, true);
+  try { await myStore.remove(DEV_SAVE_KEY); } catch (err) { /* ignore */ }
+  renderDevUI();
+  if (!wasDev) return;
+  const rw = ret && ret.world === 'mc' ? 'mc' : 'isle';
+  setWorld(rw, true);
+  let s = null;
+  if (ret && ret.slot >= 0) {
+    try { s = await myStore.get(slotKeyFor(rw, ret.slot)); } catch (err) { s = null; }
+    if (s && typeof s === 'object') activeSlot = ret.slot;
+  }
+  if ((!s || typeof s !== 'object') && ret && ret.snapshot) s = ret.snapshot;
+  // 没有可恢复的正式存档时，回到干净的初始状态（绝不把开发者存档留在正式游戏里）
+  if (!s || typeof s !== 'object') { s = freshSaveData(rw); activeSlot = -1; }
+  applySave(s);
+  menuWorld = state.world;
+  if (!menuEl.hidden) { renderGameCards(); renderMenuTexts(); renderSlots(); }
+  toast('开发者模式已关闭，开发者存档已删除');
 }
 function renderCreativeGrid() {
   const grid = document.getElementById('creativeGrid');
@@ -5436,15 +5563,16 @@ function closeCreativePanel() {
     const v = ((devPassInput && devPassInput.value) || '').trim();
     if (v.toLowerCase() === DEV_PASSWORD) {
       if (devPanel) devPanel.hidden = true;
-      setDevMode(true);
+      if (devPassInput) devPassInput.blur();
+      beginDevSave();
     } else if (devPassMsg) {
       devPassMsg.textContent = '密码错误';
     }
   };
   if (devBtn) devBtn.addEventListener('click', () => {
-    if (devMode) { setDevMode(false); return; }
+    if (devMode) { closeDevMode(); return; }
     if (devPanel) devPanel.hidden = false;
-    if (devPassInput) devPassInput.value = '';
+    if (devPassInput) { devPassInput.value = ''; devPassInput.focus(); }
     if (devPassMsg) devPassMsg.textContent = '';
   });
   if (devPassOk) devPassOk.addEventListener('click', tryDevPass);
@@ -5592,19 +5720,32 @@ function applySave(s) {
 }
 
 async function saveToSlot(i, silent) {
-  if (i < 0 || i >= SLOT_COUNT) return;
-  if (!silent && menuWorld !== state.world) {
-    toast('先点「开始」进入' + (menuWorld === 'mc' ? '我的世界' : '浮空岛') + '再保存');
-    return;
+  let key;
+  if (i === DEV_SLOT) {
+    if (!devMode) return;
+    key = DEV_SAVE_KEY;
+  } else {
+    if (i < 0 || i >= SLOT_COUNT) return;
+    if (devMode) {
+      if (!silent) toast('开发者模式中不能保存到正式存档');
+      return;
+    }
+    if (!silent && menuWorld !== state.world) {
+      toast('先点「开始」进入' + (menuWorld === 'mc' ? '我的世界' : '浮空岛') + '再保存');
+      return;
+    }
+    key = slotKeyFor(state.world, i);
   }
   const data = collectSave();
-  await myStore.set(slotKeyFor(state.world, i), data);
+  if (i === DEV_SLOT && devReturn) data.devRet = { slot: devReturn.slot, world: devReturn.world };
+  await myStore.set(key, data);
   activeSlot = i;
-  if (!silent) toast('已保存到' + (state.world === 'mc' ? '我的世界' : '浮空岛') + '存档 ' + (i + 1));
+  if (!silent) toast(i === DEV_SLOT ? '已保存开发者存档' : '已保存到' + (state.world === 'mc' ? '我的世界' : '浮空岛') + '存档 ' + (i + 1));
   if (!menuEl.hidden) renderSlots();
 }
 
 async function loadSlot(i) {
+  if (devMode) await dropDevSave();
   const s = await myStore.get(slotKeyFor(menuWorld, i));
   if (!s || typeof s !== 'object') { toast('存档 ' + (i + 1) + ' 是空的'); return; }
   applySave(s);
@@ -5624,7 +5765,11 @@ async function loadSlot(i) {
 // 空槽「开始新游戏」：切到所选游戏，并把当前状态作为这个槽的起始存档
 async function startNewGameInSlot(i) {
   if (i < 0 || i >= SLOT_COUNT) return;
+  const wasDev = devMode;
+  if (wasDev) await dropDevSave();
   setWorld(menuWorld, true);
+  // 从开发者模式切到正式新游戏：用全新的初始数据，避免把开发者存档里的物品带进正式存档
+  if (wasDev) applySave(freshSaveData(menuWorld));
   activeSlot = i;
   await saveToSlot(i, true);
   activeSlot = i;
@@ -5665,7 +5810,7 @@ let slotsRenderSeq = 0;
 async function renderSlots() {
   if (!slotListEl) return;
   const seq = ++slotsRenderSeq;
-  const sameWorld = menuWorld === state.world;
+  const sameWorld = menuWorld === state.world && !devMode;
   const saves = [];
   for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKeyFor(menuWorld, i)));
   if (seq !== slotsRenderSeq) return; // 有过更新的一次渲染，丢掉旧结果
@@ -5697,6 +5842,7 @@ async function renderSlots() {
 
 function openMenu() {
   menuWorld = state.world;
+  renderDevUI();
   renderGameCards();
   renderMenuTexts();
   renderProfileUI();
@@ -5742,12 +5888,12 @@ if (menuEl) {
   menuEl.addEventListener('click', (e) => { if (e.target === menuEl) closeMenu(); });
 }
 
-// 自动保存到“当前存档”
+// 自动保存到“当前存档”（开发者模式自动存到独立开发者存档）
 setInterval(() => {
-  if (activeSlot >= 0 && !sleepAnim && state.mode !== undefined) saveToSlot(activeSlot, true);
+  if ((activeSlot >= 0 || activeSlot === DEV_SLOT) && !sleepAnim && state.mode !== undefined) saveToSlot(activeSlot, true);
 }, 15000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && activeSlot >= 0) saveToSlot(activeSlot, true);
+  if (document.visibilityState === 'hidden' && (activeSlot >= 0 || activeSlot === DEV_SLOT)) saveToSlot(activeSlot, true);
 });
 
 window.__isle = {
@@ -5833,6 +5979,12 @@ window.__isle = {
   get atkCd() { return atkCd; },
   get satiety() { return satiety; },
   setDevMode,
+  beginDevSave,
+  closeDevMode,
+  dropDevSave,
+  get devSlot() { return DEV_SLOT; },
+  get devSaveKey() { return DEV_SAVE_KEY; },
+  get devReturn() { return devReturn ? { slot: devReturn.slot, world: devReturn.world } : null; },
   setCreative,
   get devMode() { return devMode; },
   get creative() { return creative; },
@@ -5886,6 +6038,9 @@ window.__isle = {
   spawnZombie,
   clearZombies,
   zombieTick,
+  zombieInSafeHouse,
+  get zombies() { return zombies.map((q) => ({ x: q.x, z: q.z, hp: q.hp })); },
+  get inHouse() { return inHouse(); },
   get orbitDbg() { return orbitDbg; },
   get mcInfo() { return { built: MC.built, half: MC.half, count: mcByKey.size, mesh: mcMesh ? mcMesh.count : 0, buildMs: mcBuildMs }; },
   mcAt: (x, y, z) => {
