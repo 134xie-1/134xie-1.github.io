@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.7';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.7';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.8';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.8';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2445,46 +2445,75 @@ function setMode(m) {
 }
 modeBtn.addEventListener('click', () => setMode(state.mode === 'first' ? 'orbit' : 'first'));
 
-// ---------- 全屏 / 沉浸模式 ----------
-let immersive = false;
+// ---------- 全屏放大 / 缩小 ----------
+// 支持系统全屏的浏览器会真正占满整个屏幕；不支持的环境（如 iPhone 网页容器）则进入游戏内全屏模式：
+// 隐藏顶栏等多余按钮、保留操作按钮，右上角出现「⤡ 缩小」按钮，点它即可恢复。
+let immersive = false; // true = 全屏放大模式
+const shrinkBtn = document.getElementById('shrinkBtn');
+const menuFullscreenBtn = document.getElementById('menuFullscreenBtn');
+const pauseFullscreenBtn = document.getElementById('pauseFullscreenBtn');
+function syncFullscreenUI() {
+  document.body.classList.toggle('fullscreen-mode', immersive);
+  if (shrinkBtn) shrinkBtn.hidden = !immersive;
+  if (exitBtn) exitBtn.hidden = true;
+  const lb2 = document.getElementById('landBtn2');
+  if (lb2) lb2.hidden = true;
+  if (fsBtn) fsBtn.textContent = immersive ? '缩小' : '全屏';
+  if (menuFullscreenBtn) menuFullscreenBtn.textContent = immersive ? '⤡ 缩小' : '⛶ 全屏';
+  if (pauseFullscreenBtn) pauseFullscreenBtn.textContent = immersive ? '⤡ 退出全屏' : '⛶ 全屏放大';
+}
 function setImmersive(on) {
+  on = !!on;
+  if (immersive === on) return;
   if (on && journalOpen) closeJournal();
   immersive = on;
-  document.body.classList.toggle('immersive', on);
-  exitBtn.hidden = !on;
-  const lb2 = document.getElementById('landBtn2');
-  if (lb2) lb2.hidden = !on;
-  fsBtn.textContent = on ? '退出' : '全屏';
+  syncFullscreenUI();
 }
-fsBtn.addEventListener('click', () => {
-  if (!immersive) {
-    setImmersive(true);
+function enterFullscreen() {
+  if (immersive) return;
+  setImmersive(true);
+  let tried = false;
+  try {
     const root = document.documentElement;
-    if (root.requestFullscreen) {
-      root.requestFullscreen().catch(() => {});
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (req && !document.fullscreenElement) {
+      tried = true;
+      const r = req.call(root);
+      if (r && r.catch) r.catch(() => { toast('已切换为游戏内全屏（系统不允许网页全屏）'); });
     }
-    hideHint();
-  } else {
-    setImmersive(false);
-    if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
-  }
-});
-exitBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
+  } catch (err) { /* 不支持系统全屏：用游戏内全屏模式 */ }
+  if (pauseOpen) closePauseMenu(true);
+  hideHint();
+  if (!tried) toast('已进入全屏模式：隐藏多余按钮、保留操作按钮，右上角点「缩小」恢复');
+}
+function exitFullscreen() {
   setImmersive(false);
-  if (document.fullscreenElement && document.exitFullscreen) {
-    document.exitFullscreen().catch(() => {});
-  }
-});
+  try {
+    const fe = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fe) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) { const r = ex.call(document); if (r && r.catch) r.catch(() => {}); }
+    }
+  } catch (err) { /* ignore */ }
+}
+function toggleFullscreen() {
+  if (immersive) exitFullscreen(); else enterFullscreen();
+}
+if (fsBtn) fsBtn.addEventListener('click', toggleFullscreen);
+if (shrinkBtn) shrinkBtn.addEventListener('click', (e) => { e.preventDefault(); exitFullscreen(); });
+if (menuFullscreenBtn) menuFullscreenBtn.addEventListener('click', () => { sfx('click'); toggleFullscreen(); });
+if (pauseFullscreenBtn) pauseFullscreenBtn.addEventListener('click', () => { sfx('click'); toggleFullscreen(); });
 {
   const lb2 = document.getElementById('landBtn2');
   if (lb2) lb2.addEventListener('click', () => setLandscape(!landscapeOn));
 }
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement) setImmersive(false);
+  if (!document.fullscreenElement && immersive) setImmersive(false);
 });
+document.addEventListener('webkitfullscreenchange', () => {
+  if (!document.fullscreenElement && !document.webkitFullscreenElement && immersive) setImmersive(false);
+});
+syncFullscreenUI();
 
 // ---------- 陀螺仪视角（第一人称，横竖屏都可用） ----------
 const gyroBtn = document.getElementById('gyroBtn');
@@ -2746,7 +2775,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit3') setTool('axe');
   if (e.code === 'KeyE' && state.mode === 'first') trigger();
   if (e.code === 'KeyR' && state.mode === 'first') attackHit();
-  if (e.code === 'KeyF') setImmersive(!immersive);
+  if (e.code === 'KeyF') toggleFullscreen();
   if (e.code === 'KeyL') setLandscape(!landscapeOn);
   if (e.code === 'KeyG') toggleGyro();
 });
@@ -7792,6 +7821,8 @@ function syncPauseUI() {
   if (q) for (const b of q.querySelectorAll('[data-pq]')) b.classList.toggle('on', b.dataset.pq === settings.quality);
   const f = document.getElementById('pauseFpsChips');
   if (f) for (const b of f.querySelectorAll('[data-pfps]')) b.classList.toggle('on', Number(b.dataset.pfps) === Number(settings.fps));
+  const fb = document.getElementById('pauseFullscreenBtn');
+  if (fb) fb.textContent = immersive ? '⤡ 退出全屏' : '⛶ 全屏放大';
 }
 function openPauseMenu() {
   if (pauseOpen || pcMc || pcPageOpen || phoneOpen) return;
@@ -8059,6 +8090,10 @@ window.__isle = {
   get journalOpen() { return journalOpen; },
   get menuPano() { return menuPano; },
   get pauseOpen() { return pauseOpen; },
+  get fullscreen() { return immersive; },
+  enterFullscreen,
+  exitFullscreen,
+  toggleFullscreen,
   openPauseMenu,
   closePauseMenu,
   pauseSaveAndQuit,
