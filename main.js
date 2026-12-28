@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.8';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.8';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.81';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.81';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -1256,7 +1256,8 @@ function buildPondDetails() {
   }
 }
 
-// 可砍伐的树：砍倒后 5 秒重新长出来（所有树单独合并成一个动态网格）
+// 可砍伐的树：砍倒后 10 分钟重新长出来（所有树单独合并成一个动态网格）
+const TREE_RESPAWN_MS = 10 * 60 * 1000; // 砍树后 10 分钟刷新
 const TREES = [];
 function addTrees() {
   const list = [
@@ -2126,7 +2127,7 @@ const ACHIEVEMENTS = [
   { id: 'fire', icon: '🔥', title: '点燃营地篝火', desc: '岛西侧的空地上有一堆没点燃的柴' },
   { id: 'swim', icon: '🌊', title: '下池塘游个泳', desc: '池塘在岛的西南角，水不深' },
   { id: 'food', icon: '🍎', title: '吃一点东西', desc: '饱食度没满时，点快捷栏里的苹果 / 面包 / 烤肉' },
-  { id: 'chop', icon: '🪓', title: '砍倒一棵树', desc: '靠近树点「砍树 +5🪵」，5 秒后它会长回来' },
+  { id: 'chop', icon: '🪓', title: '砍倒一棵树', desc: '靠近树点「砍树 +5🪵」，10 分钟后它会长回来' },
   { id: 'mine', icon: '⛏', title: '挖到一块矿石', desc: '矿区的矿石藏在矿堆中间层，用镐子挖' },
   { id: 'craft', icon: '🛠', title: '合成一样东西', desc: '打开背包里的小工作台，或放下工作台打开完整合成' },
   { id: 'place', icon: '🧱', title: '放下一块方块', desc: '选快捷栏里的方块，对着地面点「放置」' },
@@ -2861,12 +2862,12 @@ function pickFlower(i) {
   else toast('采到一朵小花 🌼');
 }
 
-// 砍树：一棵树掉 5 个木料，5 秒后重新长出来
+// 砍树：一棵树掉 5 个木料，10 分钟后重新长出来
 function chopTree(i) {
   const tr = TREES[i];
   if (!tr || !tr.alive || state.world !== 'isle') return;
   tr.alive = false;
-  tr.respawnAt = performance.now() + 5000;
+  tr.respawnAt = performance.now() + TREE_RESPAWN_MS;
   rebuildTreeMesh();
   swingAt = performance.now();
   invAdd('wood', 5);
@@ -2874,7 +2875,7 @@ function chopTree(i) {
   spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 12);
   sfx('break');
   vibrate();
-  toast('砍倒一棵树，获得木料 ×5 🪵');
+  toast('砍倒一棵树，获得木料 ×5 🪵（10 分钟后长回来）');
   if (net.status === 'on') netSend({ t: 'tree', i });
 }
 // 攻击/挖掘键：面前近距离的树也能砍（前方有丧尸或玩家时不抢攻击）
@@ -3581,7 +3582,7 @@ function netHandleMessage(topic, payload) {
     const tr = TREES[msg.i];
     if (tr && tr.alive) {
       tr.alive = false;
-      tr.respawnAt = performance.now() + 5000;
+      tr.respawnAt = performance.now() + TREE_RESPAWN_MS;
       rebuildTreeMesh();
       spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 10);
     }
@@ -5498,7 +5499,7 @@ setInterval(() => {
       spawnShards(b, 6);
     }
   }
-  // 砍倒的树：5 秒后重新长出来（如果玩家正站在树桩位置，就稍微等一等再长）
+  // 砍倒的树：10 分钟后重新长出来（如果玩家正站在树桩位置，就稍微等一等再长）
   let treeRespawned = false;
   for (const tr of TREES) {
     if (!tr.alive && tr.respawnAt && now > tr.respawnAt) {
@@ -7219,7 +7220,7 @@ function renderBrowserApp(body) {
     + '<li>小屋是安全屋，丧尸进不来。</li>'
     + '<li>火把照亮的地方不会刷新丧尸。</li>'
     + '<li>矿区里的石头、木头、矿石、苔藓 30 秒会重新长出来。</li>'
-    + '<li>砍树掉 5 个木料，5 秒后树会重新长出来。</li>'
+    + '<li>砍树掉 5 个木料，10 分钟后树会重新长出来。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
     + '<li>顶栏 🛴 平衡车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
