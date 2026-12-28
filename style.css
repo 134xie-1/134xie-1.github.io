@@ -3356,3 +3356,140 @@ body.fullscreen-mode #app { height: 100dvh; }
 .shrink-btn:active { transform: scale(0.95); background: rgba(20, 28, 40, 0.78); }
 body.menu-open .shrink-btn,
 body.hud-hidden .shrink-btn { display: none !important; }
+
+/* ---------- 电瓶车漂移 / 蓄力条 / 冲刺（v5.83） ---------- */
+.boost-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  background: radial-gradient(ellipse at 50% 52%, rgba(120, 220, 255, 0) 46%, rgba(120, 220, 255, 0.16) 76%, rgba(235, 250, 255, 0.32) 100%);
+}
+.boost-fx.on { opacity: 1; }
+body.menu-open .boost-fx,
+body.hud-hidden .boost-fx { display: none !important; }
+
+.drift-btn {
+  position: absolute;
+  right: calc(102px + var(--s-right));
+  bottom: calc(78px + var(--s-bottom));
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 214, 120, 0.5);
+  background: rgba(8, 14, 26, 0.5);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #ffe2a3;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.drift-btn[hidden] { display: none; }
+.drift-btn:active,
+.drift-btn.holding { transform: scale(0.93); }
+.drift-btn.on {
+  background: rgba(255, 196, 84, 0.24);
+  border-color: #ffd76a;
+  color: #fff3cf;
+}
+.drift-btn.full {
+  background: #ffd76a;
+  border-color: #fff3c4;
+  color: #2a1d05;
+  box-shadow: 0 0 0 4px rgba(255, 215, 106, 0.22), 0 0 22px rgba(255, 190, 70, 0.55);
+  animation: driftPulse 0.55s ease-in-out infinite alternate;
+}
+@keyframes driftPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+.drift-btn.boost {
+  background: rgba(63, 180, 255, 0.34);
+  border-color: #7fe0ff;
+  color: #eafcff;
+}
+
+.drift-hud {
+  position: absolute;
+  left: 50%;
+  top: calc(150px + var(--s-top));
+  transform: translateX(-50%);
+  width: min(236px, 58vw);
+  padding: 6px 10px 7px;
+  border-radius: 12px;
+  background: rgba(8, 14, 26, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 5;
+}
+.drift-hud[hidden] { display: none; }
+.drift-hud-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #ffe3a6;
+  white-space: nowrap;
+}
+.drift-hud-head span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drift-hud-head b {
+  flex: 0 0 auto;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.drift-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.drift-bar i {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd76a, #ff9d2e);
+  transition: width 0.06s linear;
+}
+.drift-hud.full {
+  border-color: #ffd76a;
+  box-shadow: 0 0 0 1px rgba(255, 215, 106, 0.4), 0 0 18px rgba(255, 190, 70, 0.32);
+}
+.drift-hud.full .drift-hud-head { color: #ffd76a; }
+.drift-hud.full .drift-bar i { background: linear-gradient(90deg, #fff3c4, #ffb02e); }
+.drift-hud.boost {
+  border-color: #6fd8ff;
+  box-shadow: 0 0 18px rgba(80, 200, 255, 0.32);
+}
+.drift-hud.boost .drift-hud-head { color: #8fe6ff; }
+.drift-hud.boost .drift-bar i { background: linear-gradient(90deg, #7fe0ff, #2f9bff); }
+
+body.landscape .drift-btn {
+  right: calc(80px + var(--s-right));
+  bottom: calc(56px + var(--s-bottom));
+  width: 56px;
+  height: 56px;
+  font-size: 12px;
+}
+body.landscape .drift-hud { top: calc(102px + var(--s-top)); }
