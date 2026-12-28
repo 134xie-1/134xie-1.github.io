@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.83';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.83';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.84';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.84';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2457,7 +2457,7 @@ const EYE = 0.5;
 const RIDE_SPEED_MULT = 3;        // 电瓶车平时速度倍率（相对走路）
 const DRIFT_CHARGE_TIME = 1.35;   // 漂移蓄满需要按住的时间（秒）
 const DRIFT_SPEED_MULT = 1.05;    // 漂移滑行时的速度倍率（相对电瓶车平时速度）
-const DRIFT_TURN_RATE = 3.2;      // 漂移时车头向摇杆方向转过去的速度（弧度/秒）
+const DRIFT_TURN_RATE = 2.4;      // 漂移/冲刺时左右打方向的速度（弧度/秒）：车头、镜头一起转
 const DRIFT_BOOST_TIME = 2.0;     // 蓄满松开后的冲刺时间（秒）
 const DRIFT_BOOST_MULT = 3;       // 冲刺速度 = 电瓶车平时速度 ×3
 const SCOOTER_DECK = 0.05;        // 骑电瓶车时视线比站姿抬高一点
@@ -6276,7 +6276,8 @@ function updatePlayer(dt) {
       if (drift.active) {
         if (!held) endDrift();
       } else if (held && hasIn && drift.boost <= 0) {
-        startDrift(inX, inZ, drift.wasMoving && drift.hasDir);
+        // 顺着眼睛（镜头）朝前的方向开始漂移，眼睛和车头始终看向同一个方向
+        startDrift(fx, fz, false);
       }
     }
   } else if (drift.active || drift.charge > 0 || drift.full || drift.boost > 0 || drift.hasDir || driftPuffs.length) {
@@ -6287,31 +6288,30 @@ function updatePlayer(dt) {
   let moveX = 0, moveZ = 0, speed = 0;
   if (riding) {
     if (drift.active) {
-      // 漂移：车头慢慢转向摇杆方向，滑出弧线
-      if (hasIn) {
-        const a0 = Math.atan2(drift.dz, drift.dx);
-        const a1 = Math.atan2(inZ, inX);
-        let da = a1 - a0;
-        da = Math.atan2(Math.sin(da), Math.cos(da));
-        const maxTurn = DRIFT_TURN_RATE * dt;
-        const turn = Math.max(-maxTurn, Math.min(maxTurn, da));
-        const a = a0 + turn;
+      // 漂移：摇杆左右 = 打方向，车头转弯的同时镜头（眼睛看的方向）跟着一起转
+      const steerIn = Math.max(-1, Math.min(1, strafe));
+      if (Math.abs(steerIn) > 0.02) {
+        const a = Math.atan2(drift.dz, drift.dx) + DRIFT_TURN_RATE * steerIn * dt;
         drift.dx = Math.cos(a);
         drift.dz = Math.sin(a);
         drift.hasDir = true;
-        drift.steer += (Math.max(-1, Math.min(1, strafe + turn * 2.2)) - drift.steer) * Math.min(1, dt * 10);
-      } else {
-        drift.steer += (0 - drift.steer) * Math.min(1, dt * 8);
       }
+      player.yaw = Math.atan2(drift.dx, -drift.dz);
+      drift.steer += (steerIn - drift.steer) * Math.min(1, dt * 10);
       moveX = drift.dx; moveZ = drift.dz;
       speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_SPEED_MULT;
     } else if (drift.boost > 0) {
-      if (hasIn) {
-        const il = Math.hypot(inX, inZ) || 1;
-        drift.dx = inX / il; drift.dz = inZ / il; drift.hasDir = true;
+      // 冲刺：沿着车头方向加速，左右打方向照样能转弯，眼睛跟着车头
+      const steerIn = Math.max(-1, Math.min(1, strafe));
+      if (Math.abs(steerIn) > 0.02) {
+        const a = Math.atan2(drift.dz, drift.dx) + DRIFT_TURN_RATE * steerIn * dt;
+        drift.dx = Math.cos(a);
+        drift.dz = Math.sin(a);
+        drift.hasDir = true;
       } else if (!drift.hasDir) {
         drift.dx = fx; drift.dz = fz; drift.hasDir = true;
       }
+      player.yaw = Math.atan2(drift.dx, -drift.dz);
       moveX = drift.dx; moveZ = drift.dz;
       speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_BOOST_MULT;
     } else if (hasIn) {
@@ -6341,7 +6341,7 @@ function updatePlayer(dt) {
       const prevStep = Math.floor(player.walkPhase / Math.PI);
       player.walkPhase += dt * 7.5 * Math.min(1, mag) * (riding ? 1.3 : 1);
       if (Math.floor(player.walkPhase / Math.PI) !== prevStep && player.grounded) sfx('step');
-      // 平时骑行也记住移动方向，按漂移时能顺着惯性滑一下
+      // 记住最近的移动方向（调试/后续扩展用）
       if (riding && !drift.active && drift.boost <= 0) {
         const ml = Math.hypot(moveX, moveZ) || 1;
         drift.dx = moveX / ml; drift.dz = moveZ / ml; drift.hasDir = true;
