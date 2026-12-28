@@ -3743,3 +3743,72 @@ body.hud-hidden .tut-nametag { display: none !important; }
 /* 新手教程：要点的按钮闪一下 */
 .tut-pulse { animation: tutPulse 0.65s ease-in-out infinite alternate; box-shadow: 0 0 0 3px rgba(255, 215, 106, 0.4), 0 0 16px rgba(255, 200, 90, 0.45); }
 @keyframes tutPulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+
+/* ---------- v6.0：星核归位强光 + Boss「星蚀巨兽」血条 ---------- */
+.boss-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(60px + var(--s-top));
+  transform: translateX(-50%);
+  width: min(360px, 86vw);
+  z-index: 6;
+  pointer-events: none;
+  padding: 7px 11px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(190, 150, 255, 0.42);
+  background: rgba(13, 9, 22, 0.74);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+.boss-bar[hidden] { display: none; }
+.boss-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+.boss-name { color: #ffb3f0; text-shadow: 0 0 10px rgba(183, 139, 255, 0.45); }
+#bossHpText { color: #e6dcff; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.boss-hp {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.boss-hp i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7b4dff, #d85cff 55%, #ff7ad9);
+  transition: width 0.12s linear;
+}
+body.hud-hidden .boss-bar,
+body.menu-open .boss-bar,
+body.pc-mc .boss-bar { display: none !important; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .boss-bar { top: calc(50px + var(--s-top)); width: min(420px, 76vw); padding: 5px 10px 6px; }
+  .boss-hp { height: 8px; }
+}
+
+.summon-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 34;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+.summon-flash.go { animation: summonFlash 1.05s ease-out both; }
+@keyframes summonFlash {
+  0% { opacity: 0; }
+  10% { opacity: 0.96; }
+  32% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
