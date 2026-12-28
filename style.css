@@ -3303,3 +3303,16 @@ body.menu-open #landBtn2,
 body.menu-open #hurtFlash {
   display: none !important;
 }
+
+/* 任何弹窗/主界面/游戏菜单打开时：背景里的游戏内按钮全部隐藏（不只主界面） */
+body.hud-hidden .topbar,
+body.hud-hidden #fpUI,
+body.hud-hidden #orbitUI,
+body.hud-hidden #crosshair,
+body.hud-hidden #hint,
+body.hud-hidden #fpsChip,
+body.hud-hidden #exitBtn,
+body.hud-hidden #landBtn2,
+body.hud-hidden #hurtFlash {
+  display: none !important;
+}
