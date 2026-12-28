@@ -547,7 +547,7 @@ body.immersive .sheet {
 .sheet {
   position: absolute;
   inset: 0;
-  z-index: 8;
+  z-index: 26;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -825,7 +825,7 @@ body.immersive .sheet {
   background: rgba(5, 8, 15, 0.35);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  z-index: 9;
+  z-index: 28;
 }
 
 .net-panel[hidden] { display: none; }
@@ -2495,3 +2495,500 @@ body.landscape .net-card { padding: 12px; gap: 8px; max-height: 100%; }
 .mini-btn[hidden] { display: none; }
 .mini-btn.creative-btn.on { background: rgba(255, 214, 102, 0.55); }
 .menu-sound-row { flex-wrap: wrap; gap: 6px; }
+
+/* ============================================================
+   基岩版风格主界面（v5.1）
+   背景是实时旋转的浮空岛全景；顶部大 Logo + 黄色 Splash；
+   中间一列石头质感大按钮；两侧小按钮与角色纸娃娃；右下角版本号。
+   ============================================================ */
+.menu-overlay.bedrock-menu {
+  display: block;
+  padding: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: hidden;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+}
+.menu-overlay.bedrock-menu[hidden] { display: none; }
+.bm-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(3, 6, 12, 0.82) 0%, rgba(3, 6, 12, 0.34) 20%, rgba(3, 6, 12, 0.05) 44%, rgba(3, 6, 12, 0.16) 64%, rgba(3, 6, 12, 0.82) 100%);
+}
+.bm-vignette::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.42);
+}
+.bm-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: calc(10px + var(--s-top)) calc(14px + var(--s-right)) calc(10px + var(--s-bottom)) calc(14px + var(--s-left));
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.bm-screen[hidden] { display: none; }
+
+/* 顶部：返回游戏 */
+.bm-topbar { flex: 0 0 auto; display: flex; justify-content: flex-end; min-height: 38px; }
+.bm-return-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 5px;
+  border: 2px solid #0c0c0c;
+  background: rgba(22, 24, 30, 0.74);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 13px;
+  text-shadow: 1.5px 1.5px 0 #000;
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.18), 0 3px 0 rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bm-return-btn:active { transform: translateY(2px); box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.12), 0 1px 0 rgba(0, 0, 0, 0.5); }
+
+/* Logo + Splash */
+.bm-logo-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  margin: min(3vh, 26px) auto 0;
+  padding: 0 12px;
+  z-index: 1;
+  text-align: center;
+}
+.bm-logo span {
+  display: inline-block;
+  font-family: "Arial Black", "PingFang SC", "Heiti SC", "Hiragino Sans GB", sans-serif;
+  font-weight: 900;
+  font-size: clamp(62px, 16vw, 108px);
+  line-height: 1;
+  letter-spacing: 8px;
+  padding-left: 8px;
+  color: #f2f2f2;
+  -webkit-text-stroke: 6px #181818;
+  paint-order: stroke fill;
+  text-shadow: 0 4px 0 #3c3c3c, 0 7px 0 #2a2a2a, 0 10px 0 #141414, 0 16px 18px rgba(0, 0, 0, 0.6);
+}
+.bm-splash {
+  position: absolute;
+  right: -4px;
+  bottom: -20px;
+  z-index: 2;
+  font-family: "Marker Felt", "Chalkboard SE", "Comic Sans MS", "PingFang SC", sans-serif;
+  font-weight: 900;
+  font-size: clamp(13px, 3.6vw, 19px);
+  color: #ffff3f;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: rotate(-11deg);
+  transform-origin: 50% 100%;
+  text-shadow: 2px 2px 0 #3f3f00, -1.5px -1.5px 0 #3f3f00, 1.5px -1.5px 0 #3f3f00, -1.5px 1.5px 0 #3f3f00, 0 4px 8px rgba(0, 0, 0, 0.55);
+  animation: bmSplashPulse 1.15s ease-in-out infinite alternate;
+}
+@keyframes bmSplashPulse {
+  from { transform: rotate(-11deg) scale(1); }
+  to { transform: rotate(-11deg) scale(1.06); }
+}
+.bm-splash.pop { animation: bmSplashIn 0.42s cubic-bezier(0.2, 1.5, 0.4, 1) both, bmSplashPulse 1.15s ease-in-out 0.42s infinite alternate; }
+@keyframes bmSplashIn {
+  from { transform: rotate(-11deg) scale(0.4); opacity: 0; }
+  to { transform: rotate(-11deg) scale(1); opacity: 1; }
+}
+
+/* 主按钮区 */
+.bm-menu-main {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  padding: 26px 0 10px;
+  box-sizing: border-box;
+}
+.bm-actions {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: min(340px, 82vw);
+}
+.bm-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #9c9c9c 0%, #7d7d7d 48%, #6c6c6c 52%, #5a5a5a 100%);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 19px;
+  letter-spacing: 1.5px;
+  line-height: 1.1;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.36), inset -2px -2px 0 rgba(0, 0, 0, 0.38), 0 4px 0 #171717, 0 9px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.07s ease, filter 0.15s ease;
+}
+.bm-btn:active {
+  transform: translateY(3px);
+  filter: brightness(1.07);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.26), inset -2px -2px 0 rgba(0, 0, 0, 0.38), 0 1px 0 #171717;
+}
+.bm-btn-play {
+  min-height: 62px;
+  font-size: 22px;
+  letter-spacing: 2px;
+  background: linear-gradient(180deg, #bcbcbc 0%, #989898 48%, #858585 52%, #707070 100%);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.5), inset -2px -2px 0 rgba(0, 0, 0, 0.35), 0 4px 0 #1a1a1a, 0 10px 16px rgba(0, 0, 0, 0.4);
+}
+.bm-play-ico {
+  font-style: normal;
+  font-size: 19px;
+  color: #8dff76;
+  text-shadow: 0 0 8px rgba(125, 255, 106, 0.55), 1.5px 1.5px 0 #0b3b06;
+}
+.bm-dev-hint {
+  margin-top: 2px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  background: rgba(8, 12, 20, 0.62);
+  border: 1px solid rgba(120, 190, 255, 0.35);
+  color: #b8ddff;
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* 两侧小按钮与角色纸娃娃 */
+.bm-side-left {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bm-side-right { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); z-index: 2; }
+.bm-side-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 132px;
+  height: 46px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #808080 0%, #656565 48%, #585858 52%, #4a4a4a 100%);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  white-space: nowrap;
+  text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.6);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.3), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.32), 0 3px 0 #171717, 0 6px 10px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.07s ease, filter 0.15s ease;
+}
+.bm-side-btn b { font-size: 17px; font-weight: 400; text-shadow: none; }
+.bm-side-btn:active { transform: translateY(2px); filter: brightness(1.07); box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.22), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.32), 0 1px 0 #171717; }
+.bm-side-btn-wide { width: 100%; min-width: 0; height: 40px; font-size: 13px; }
+.bm-player-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  border-radius: 8px;
+  background: rgba(8, 10, 16, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.bm-player-name {
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.64);
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 1.5px 1.5px 0 #000;
+}
+.bm-doll { width: 96px; height: 144px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45)); animation: bmDollBob 2.6s ease-in-out infinite alternate; }
+.bm-doll svg { display: block; width: 100%; height: 100%; }
+@keyframes bmDollBob { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+
+/* 页脚 */
+.bm-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 4px 0; }
+.bm-footer-left { font-size: 12px; color: rgba(255, 255, 255, 0.72); text-shadow: 1.5px 1.5px 0 #000; }
+.bm-footer-right .menu-version { margin: 0; font-size: 12px; color: rgba(255, 255, 255, 0.88); text-shadow: 1.5px 1.5px 0 #000; letter-spacing: 1px; text-align: right; }
+
+/* 世界列表页（基岩版「开始游戏」） */
+.bm-play-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; }
+.bm-back-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #858585 0%, #686868 48%, #5a5a5a 52%, #4b4b4b 100%);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.6);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.3), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.3), 0 3px 0 #171717;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bm-back-btn:active { transform: translateY(2px); }
+.bm-play-title {
+  font-family: "Arial Black", "PingFang SC", "Heiti SC", sans-serif;
+  font-weight: 900;
+  font-size: 20px;
+  letter-spacing: 2px;
+  text-shadow: 2px 2px 0 #000, 0 4px 8px rgba(0, 0, 0, 0.5);
+}
+.bm-play-count { min-width: 78px; text-align: right; font-size: 12px; color: rgba(255, 255, 255, 0.78); text-shadow: 1.5px 1.5px 0 #000; }
+.bm-play-sub {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 720px;
+  box-sizing: border-box;
+  margin: 8px auto 12px;
+  padding: 7px 12px;
+  border-radius: 5px;
+  background: rgba(8, 10, 16, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+  text-shadow: 1.5px 1.5px 0 #000;
+}
+.bm-world-list { flex: 0 0 auto; width: 100%; max-width: 760px; margin: 0 auto; gap: 10px; }
+.slot-row.bm-world-card {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 2px solid #0d0d0d;
+  background: linear-gradient(180deg, rgba(76, 76, 76, 0.93), rgba(44, 44, 44, 0.95));
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.14), inset -2px -2px 0 rgba(0, 0, 0, 0.36), 0 4px 0 rgba(0, 0, 0, 0.5), 0 8px 14px rgba(0, 0, 0, 0.25);
+  opacity: 1;
+}
+.slot-row.bm-world-card.empty { background: linear-gradient(180deg, rgba(62, 62, 62, 0.84), rgba(38, 38, 38, 0.88)); }
+.bm-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 112px;
+  min-height: 86px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  border: 2px solid #141414;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08), inset 0 -14px 18px rgba(0, 0, 0, 0.22);
+}
+.bm-thumb.isle { background: linear-gradient(180deg, #69b5ef 0%, #a9dcff 52%, #93d873 53%, #5ca544 76%, #8a6a48 77%, #6d5237 100%); }
+.bm-thumb.isle::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 24px;
+  height: 24px;
+  background: #ffe869;
+  box-shadow: 0 0 18px rgba(255, 232, 105, 0.85);
+}
+.bm-thumb.isle::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 19px;
+  width: 44px;
+  height: 11px;
+  border-radius: 999px;
+  background: #f6f1e4;
+  opacity: 0.72;
+  box-shadow: -10px 6px 0 -2px rgba(246, 241, 228, 0.5);
+}
+.bm-thumb span { position: relative; z-index: 1; font-size: 38px; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.35)); }
+.bm-thumb.empty { background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.22)); }
+.bm-thumb.empty span { font-size: 34px; opacity: 0.82; }
+.bm-world-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.bm-world-info .slot-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.bm-world-info .slot-head b { font-size: 15px; text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.6); }
+.bm-world-info .slot-tag { padding: 2px 8px; border-radius: 4px; border: 1px solid #10330a; background: linear-gradient(180deg, #6cc24f, #3f8a2c); box-shadow: 0 2px 0 #163d0f; font-weight: 800; }
+.bm-world-info .slot-info { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; font-size: 12.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.84); text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5); }
+.bm-world-info .slot-date { margin-left: auto; color: rgba(255, 255, 255, 0.58); font-size: 11px; }
+.bm-world-info .slot-btns { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 3px; }
+.slot-row.bm-world-card .slot-btn {
+  flex: 1 1 92px;
+  height: 40px;
+  border-radius: 4px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #979797 0%, #787878 48%, #686868 52%, #575757 100%);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 13.5px;
+  letter-spacing: 0.5px;
+  text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.3), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.32), 0 3px 0 #171717;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.slot-row.bm-world-card .slot-btn:active { transform: translateY(2px); box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.22), 0 1px 0 #171717; }
+.slot-row.bm-world-card .slot-btn.primary {
+  border-color: #0e2b08;
+  background: linear-gradient(180deg, #a7e180 0%, #75c050 48%, #5fac3e 52%, #46882d 100%);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.4), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.25), 0 3px 0 #1a4a12;
+}
+.slot-row.bm-world-card .slot-btn.danger {
+  border-color: #2c0d0c;
+  background: linear-gradient(180deg, #d47d78 0%, #aa524e 48%, #903f3b 52%, #74312e 100%);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.3), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.25), 0 3px 0 #3d1412;
+}
+.bm-play-foot { flex: 0 0 auto; display: flex; justify-content: center; padding: 14px 0 6px; }
+.bm-btn-slim { width: min(300px, 78vw); min-height: 46px; font-size: 16px; letter-spacing: 1px; }
+
+/* 个人资料页 */
+.bm-card {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 540px;
+  box-sizing: border-box;
+  margin: 0 auto 12px;
+  padding: 16px 14px;
+  border-radius: 6px;
+  border: 2px solid #0d0d0d;
+  background: linear-gradient(180deg, rgba(74, 74, 74, 0.93), rgba(42, 42, 42, 0.95));
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.14), inset -2px -2px 0 rgba(0, 0, 0, 0.36), 0 5px 0 rgba(0, 0, 0, 0.5);
+}
+.bm-card-title { margin-bottom: 10px; font-size: 16px; font-weight: 800; text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.6); }
+.bm-card .menu-input {
+  height: 46px;
+  border-radius: 4px;
+  border: 2px solid #111;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.35);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.bm-card .menu-hint { margin-top: 9px; font-size: 12.5px; color: rgba(255, 255, 255, 0.74); }
+.bm-card-tip { font-size: 12.5px; line-height: 1.55; color: rgba(255, 255, 255, 0.74); text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.4); }
+.bm-card .bm-card-tip { margin-top: 8px; }
+.bm-btn-compact { flex: 0 0 auto; width: 96px; min-height: 46px; padding: 0 8px; font-size: 15px; letter-spacing: 1px; }
+
+/* 窄屏（手机竖屏）：两侧改成横向小按钮，角色纸娃娃缩到左上角 */
+@media (max-width: 760px) {
+  .bm-menu-main { position: static; flex-direction: column; justify-content: center; gap: 14px; padding-top: 24px; }
+  .bm-side-left { position: static; transform: none; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 7px; width: 100%; max-width: 360px; }
+  .bm-side-left .bm-side-btn { flex: 1 1 0; min-width: 0; height: 42px; padding: 0 5px; font-size: 12px; gap: 4px; }
+  .bm-side-left .bm-side-btn:last-child { font-size: 11.5px; }
+  .bm-side-right { position: absolute; left: calc(10px + var(--s-left)); top: calc(12px + var(--s-top)); right: auto; transform: none; }
+  .bm-player-card { flex-direction: row; gap: 6px; padding: 4px 8px 4px 6px; border-radius: 6px; }
+  .bm-player-name { order: 2; max-width: 96px; padding: 2px 6px; font-size: 11px; }
+  .bm-doll { order: 1; width: 34px; height: 51px; animation: none; }
+  .bm-side-right .bm-side-btn-wide { display: none; }
+  .bm-topbar { min-height: 34px; }
+  .bm-return-btn { height: 32px; font-size: 12px; padding: 0 11px; }
+  .bm-splash { bottom: -18px; }
+  .bm-logo-wrap { margin-top: min(4vh, 30px); }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .bm-topbar { min-height: 28px; }
+  .bm-return-btn { height: 30px; font-size: 11.5px; padding: 0 10px; }
+  .bm-logo-wrap { margin-top: 2px; }
+  .bm-logo span { font-size: clamp(38px, 10vh, 56px); letter-spacing: 5px; padding-left: 5px; -webkit-text-stroke-width: 4px; text-shadow: 0 3px 0 #3c3c3c, 0 5px 0 #2a2a2a, 0 7px 0 #141414, 0 10px 12px rgba(0, 0, 0, 0.55); }
+  .bm-splash { font-size: 12.5px; bottom: -12px; }
+  .bm-menu-main { padding: 10px 0 4px; gap: 8px; }
+  .bm-actions { gap: 6px; }
+  .bm-btn { min-height: 40px; font-size: 15px; letter-spacing: 1px; }
+  .bm-btn-play { min-height: 46px; font-size: 17px; }
+  .bm-side-left .bm-side-btn { height: 36px; font-size: 11.5px; }
+  .bm-player-card { padding: 3px 6px; }
+  .bm-doll { width: 30px; height: 45px; }
+  .bm-footer-left { font-size: 10.5px; }
+  .bm-footer-right .menu-version { font-size: 10.5px; }
+  .bm-play-head { min-height: 34px; }
+  .bm-play-title { font-size: 16px; }
+  .bm-play-sub { margin: 4px auto 5px; padding: 4px 8px; font-size: 10.5px; line-height: 1.35; }
+  .bm-world-list { gap: 6px; }
+  .slot-row.bm-world-card { padding: 6px; gap: 8px; }
+  .bm-thumb { width: 80px; min-height: 60px; }
+  .bm-thumb span { font-size: 28px; }
+  .bm-world-info { gap: 2px; }
+  .bm-world-info .slot-head b { font-size: 12.5px; }
+  .bm-world-info .slot-info { font-size: 11px; }
+  .slot-row.bm-world-card .slot-btn { height: 32px; font-size: 11.5px; flex-basis: 80px; }
+  .bm-play-foot { padding: 3px 0 0; }
+  .bm-btn-slim { min-height: 38px; font-size: 14px; }
+  .bm-card { padding: 10px; margin-bottom: 8px; }
+}
+
+body.landscape .bm-topbar { min-height: 28px; }
+body.landscape .bm-return-btn { height: 30px; font-size: 11.5px; padding: 0 10px; }
+body.landscape .bm-logo-wrap { margin-top: 2px; }
+body.landscape .bm-logo span { font-size: clamp(38px, 10vh, 56px); letter-spacing: 5px; padding-left: 5px; -webkit-text-stroke-width: 4px; text-shadow: 0 3px 0 #3c3c3c, 0 5px 0 #2a2a2a, 0 7px 0 #141414, 0 10px 12px rgba(0, 0, 0, 0.55); }
+body.landscape .bm-splash { font-size: 12.5px; bottom: -12px; }
+body.landscape .bm-menu-main { padding: 10px 0 4px; gap: 8px; }
+body.landscape .bm-actions { gap: 6px; }
+body.landscape .bm-btn { min-height: 40px; font-size: 15px; letter-spacing: 1px; }
+body.landscape .bm-btn-play { min-height: 46px; font-size: 17px; }
+body.landscape .bm-side-left .bm-side-btn { height: 36px; font-size: 11.5px; }
+body.landscape .bm-player-card { padding: 3px 6px; }
+body.landscape .bm-doll { width: 30px; height: 45px; }
+body.landscape .bm-footer-left { font-size: 10.5px; }
+body.landscape .bm-footer-right .menu-version { font-size: 10.5px; }
+body.landscape .bm-play-head { min-height: 34px; }
+body.landscape .bm-play-title { font-size: 16px; }
+body.landscape .bm-play-sub { margin: 4px auto 5px; padding: 4px 8px; font-size: 10.5px; line-height: 1.35; }
+body.landscape .bm-world-list { gap: 6px; }
+body.landscape .slot-row.bm-world-card { padding: 6px; gap: 8px; }
+body.landscape .bm-thumb { width: 80px; min-height: 60px; }
+body.landscape .bm-thumb span { font-size: 28px; }
+body.landscape .bm-world-info { gap: 2px; }
+body.landscape .bm-world-info .slot-head b { font-size: 12.5px; }
+body.landscape .bm-world-info .slot-info { font-size: 11px; }
+body.landscape .slot-row.bm-world-card .slot-btn { height: 32px; font-size: 11.5px; flex-basis: 80px; }
+body.landscape .bm-play-foot { padding: 3px 0 0; }
+body.landscape .bm-btn-slim { min-height: 38px; font-size: 14px; }
+body.landscape .bm-card { padding: 10px; margin-bottom: 8px; }
