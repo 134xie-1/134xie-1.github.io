@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.1';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.1';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.2';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.2';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -7742,7 +7742,6 @@ const MENU_SPLASHES = [
   '我的世界在电脑里！',
   '联机大厅找好友！',
   '小心夜里的丧尸！',
-  '基岩版风格！',
   '3 个存档槽等你来！',
   '采花 · 挖矿 · 砍树！',
 ];
