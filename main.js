@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.84';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.84';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.85';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.85';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -391,6 +391,7 @@ function terrainY(x, z) {
 
 /* ---------- 大岛周围的小岛与小桥（每份存档一个随机种子，生成后固定） ---------- */
 const ARCH = { seed: 0, islands: [], bridges: [], reach: 0 };
+const ARCH_BRIDGE_W = 1.9; // 小岛之间/直通大岛的小桥宽度（v5.85：原 0.95，加宽到 2 倍）
 function newArchSeed() { return 1 + Math.floor(Math.random() * 2000000000); }
 function makeArchBridge(a, b, kind) {
   // 两端稍微伸进岛面一点，避免接缝
@@ -403,7 +404,7 @@ function makeArchBridge(a, b, kind) {
   const bx = b.cx - ux * bR, bz = b.cz - uz * bR;
   const ay = (kind === 'main' ? terrainY(ax, az) : a.h) + 0.012;
   const by = b.h + 0.012;
-  return { kind, ax, az, bx, bz, ay, by, len: Math.hypot(bx - ax, bz - az), w: 0.95 };
+  return { kind, ax, az, bx, bz, ay, by, len: Math.hypot(bx - ax, bz - az), w: ARCH_BRIDGE_W };
 }
 function generateArchipelago(seed) {
   const rnd = rng((seed >>> 0) || 1);
@@ -6863,8 +6864,10 @@ function render(time) {
   }
 
   {
-    const px = Math.cos(sat.angle) * sat.radius;
-    const pz = Math.sin(sat.angle) * sat.radius;
+    // 围绕大岛转的小浮岛：有群岛后要绕到群岛外面，否则会穿过小岛和桥面
+    const satR = Math.max(sat.radius, (ARCH.reach || 0) + 3.5);
+    const px = Math.cos(sat.angle) * satR;
+    const pz = Math.sin(sat.angle) * satR;
     const py = sat.baseY + Math.sin(time * 0.8 + 1.3) * 0.16;
     drawMesh(satelliteMesh, M4.model(px, py, pz, -sat.angle, 1.5), {});
   }
