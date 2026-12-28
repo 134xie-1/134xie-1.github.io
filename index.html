@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=5.0">
+  <link rel="stylesheet" href="./style.css?v=5.1">
 </head>
 <body>
   <div id="app">
@@ -152,46 +152,103 @@
       <div class="splash-author">作者 134xie</div>
       <div class="splash-sub">采花 · 挖矿 · 建造 · 联机</div>
       <div class="splash-load"><i></i></div>
-      <div id="splashVersion" class="splash-version">版本 v5.0</div>
+      <div id="splashVersion" class="splash-version">版本 v5.1</div>
     </div>
 
-    <div id="menu" class="menu-overlay" hidden>
-      <div class="menu-card">
-        <div class="menu-title">🏝️ 浮空岛</div>
-        <div class="menu-author">作者 134xie</div>
-        <div class="menu-sub">3D 小岛漫游 · 采花挖矿 · 工作台合成 · 联机对战</div>
+    <div id="menu" class="menu-overlay bedrock-menu" hidden>
+      <div class="bm-vignette" aria-hidden="true"></div>
 
-        <div class="menu-sound-row">
-          <button id="soundBtn" class="menu-btn" type="button">🔊 音效：开</button>
-          <button id="settingsBtn" class="menu-btn" type="button">⚙️ 设置</button>
-          <button id="devBtn" class="menu-btn" type="button">🧪 开发者模式</button>
+      <!-- 基岩版风格主页 -->
+      <div id="bmHome" class="bm-screen bm-home">
+        <div class="bm-topbar">
+          <button id="menuCloseBtn" class="bm-return-btn" type="button">✕ 返回游戏</button>
         </div>
-        <div id="devSaveHint" class="menu-hint dev-save-hint" hidden>🧪 开发者存档进行中（独立存档，不影响正式存档）· 关闭开发者模式后自动删除</div>
-
-        <div class="menu-section">
-          <div class="menu-label">选择游戏</div>
-          <div class="game-row">
-            <button id="gameIsleBtn" class="game-card on" type="button"><b>🏝️ 浮空岛</b><i>小岛漫游 · 采花 · 联机</i></button>
-            <button id="gameMcBtn" class="game-card" type="button"><b>⛏ 我的世界</b><i>方块世界 · 挖矿 · 建造</i></button>
+        <div class="bm-logo-wrap">
+          <div class="bm-logo" aria-label="浮空岛"><span>浮空岛</span></div>
+          <div id="menuSplash" class="bm-splash">由 134xie 打造！</div>
+        </div>
+        <div class="bm-menu-main">
+          <div class="bm-actions">
+            <button id="menuPlayBtn" class="bm-btn bm-btn-play" type="button"><i class="bm-play-ico">▶</i> 开始游戏</button>
+            <button id="settingsBtn" class="bm-btn" type="button">设置</button>
+            <button id="menuNetBtn" class="bm-btn" type="button">联机大厅</button>
+            <button id="devBtn" class="bm-btn" type="button">开发者模式</button>
+            <div id="devSaveHint" class="bm-dev-hint" hidden>🧪 开发者存档进行中（独立存档，不影响正式存档）· 关闭后自动删除</div>
+          </div>
+          <div class="bm-side-left">
+            <button id="menuProfileBtn" class="bm-side-btn" type="button"><b>👤</b><span>个人资料</span></button>
+            <button id="menuJournalBtn" class="bm-side-btn" type="button"><b>📖</b><span>探索手账</span></button>
+            <button id="soundBtn" class="bm-side-btn" type="button">🔊 音效：开</button>
+          </div>
+          <div class="bm-side-right">
+            <div class="bm-player-card">
+              <div id="menuPlayerName" class="bm-player-name">未绑定</div>
+              <div class="bm-doll" aria-hidden="true">
+                <svg viewBox="0 0 64 96" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+                  <rect x="16" y="10" width="32" height="26" fill="#d39a6a"/>
+                  <rect x="14" y="6" width="36" height="8" fill="#e8c46a"/>
+                  <rect x="7" y="12" width="50" height="5" fill="#e8c46a"/>
+                  <rect x="20" y="21" width="7" height="7" fill="#ffffff"/>
+                  <rect x="37" y="21" width="7" height="7" fill="#ffffff"/>
+                  <rect x="22" y="23" width="4" height="4" fill="#2a2a2a"/>
+                  <rect x="39" y="23" width="4" height="4" fill="#2a2a2a"/>
+                  <rect x="28" y="31" width="8" height="2" fill="#8a5a3a"/>
+                  <rect x="17" y="36" width="30" height="30" fill="#e0603e"/>
+                  <rect x="6" y="36" width="11" height="25" fill="#c64d32"/>
+                  <rect x="47" y="36" width="11" height="25" fill="#c64d32"/>
+                  <rect x="6" y="57" width="11" height="7" fill="#d39a6a"/>
+                  <rect x="47" y="57" width="11" height="7" fill="#d39a6a"/>
+                  <rect x="29" y="36" width="6" height="30" fill="#c64d32"/>
+                  <rect x="17" y="66" width="13" height="21" fill="#3a4a66"/>
+                  <rect x="34" y="66" width="13" height="21" fill="#3a4a66"/>
+                  <rect x="17" y="85" width="13" height="7" fill="#232833"/>
+                  <rect x="34" y="85" width="13" height="7" fill="#232833"/>
+                </svg>
+              </div>
+              <button id="menuProfileBtn2" class="bm-side-btn bm-side-btn-wide" type="button">更换角色名</button>
+            </div>
           </div>
         </div>
+        <div class="bm-footer">
+          <div class="bm-footer-left">作者 134xie · 浮空岛</div>
+          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v5.1</span></div>
+        </div>
+      </div>
 
-        <div class="menu-section">
-          <div class="menu-label">玩家绑定</div>
+      <!-- 世界列表（基岩版「开始游戏」页面） -->
+      <div id="bmPlay" class="bm-screen bm-play" hidden>
+        <div class="bm-play-head">
+          <button id="playBackBtn" class="bm-back-btn" type="button">◀ 返回</button>
+          <div class="bm-play-title">选择世界</div>
+          <div id="playSlotCount" class="bm-play-count"></div>
+        </div>
+        <div class="bm-play-sub">浮空岛有 3 个存档槽 · 点「开始」进入世界 · 空槽可「创建新世界」· 我的世界请到小屋的电脑里打开</div>
+        <div id="slotList" class="slot-list bm-world-list"></div>
+        <div class="bm-play-foot">
+          <button id="playCloseBtn" class="bm-btn bm-btn-slim" type="button">返回游戏</button>
+        </div>
+      </div>
+
+      <!-- 个人资料 -->
+      <div id="bmProfile" class="bm-screen bm-profile" hidden>
+        <div class="bm-play-head">
+          <button id="profileBackBtn" class="bm-back-btn" type="button">◀ 返回</button>
+          <div class="bm-play-title">个人资料</div>
+          <div class="bm-play-count"></div>
+        </div>
+        <div class="bm-card">
+          <div class="bm-card-title">👤 玩家昵称</div>
           <div class="menu-row">
             <input id="nameInput" class="menu-input" type="text" maxlength="12" placeholder="输入昵称（最多12字）" autocomplete="off">
-            <button id="bindBtn" class="menu-btn primary" type="button">绑定</button>
+            <button id="bindBtn" class="bm-btn bm-btn-compact" type="button">绑定</button>
           </div>
           <div id="bindInfo" class="menu-hint">未绑定 · 绑定后好友会看到你的昵称</div>
+          <div class="bm-card-tip">绑定后联机时好友会看到这个名字，最多 12 个字。</div>
         </div>
-
-        <div class="menu-section">
-          <div class="menu-label" id="saveLabel">浮空岛存档（3 个槽位）</div>
-          <div id="slotList" class="slot-list"></div>
+        <div class="bm-card">
+          <div class="bm-card-title">🧑‍🌾 岛民角色</div>
+          <div class="bm-card-tip">草帽、红外套、蓝裤子，就是浮空岛上的你。探索手账里的小事也会记在你身上。</div>
         </div>
-
-        <button id="menuCloseBtn" class="menu-btn wide" type="button">进入小岛</button>
-        <div id="menuVersion" class="menu-version">版本 v5.0</div>
       </div>
     </div>
 
@@ -387,6 +444,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=5.0"></script>
+  <script type="module" src="./main.js?v=5.1"></script>
 </body>
 </html>
