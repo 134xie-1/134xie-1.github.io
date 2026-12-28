@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.81';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.81';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.82';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.82';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -377,6 +377,224 @@ function carvePond2D(x, z) {
 function terrainY(x, z) {
   const r = Math.hypot(x, z);
   return outerGroundY(x, z, r) + carvePond2D(x, z);
+}
+
+
+/* ---------- 大岛周围的小岛与小桥（每份存档一个随机种子，生成后固定） ---------- */
+const ARCH = { seed: 0, islands: [], bridges: [], reach: 0 };
+function newArchSeed() { return 1 + Math.floor(Math.random() * 2000000000); }
+function makeArchBridge(a, b, kind) {
+  // 两端稍微伸进岛面一点，避免接缝
+  const dx = b.cx - a.cx, dz = b.cz - a.cz;
+  const lenC = Math.hypot(dx, dz) || 1;
+  const ux = dx / lenC, uz = dz / lenC;
+  const aR = (kind === 'main' ? ISLE_R : a.r) - (kind === 'main' ? 0.45 : 0.35);
+  const bR = b.r - 0.35;
+  const ax = a.cx + ux * aR, az = a.cz + uz * aR;
+  const bx = b.cx - ux * bR, bz = b.cz - uz * bR;
+  const ay = (kind === 'main' ? terrainY(ax, az) : a.h) + 0.012;
+  const by = b.h + 0.012;
+  return { kind, ax, az, bx, bz, ay, by, len: Math.hypot(bx - ax, bz - az), w: 0.95 };
+}
+function generateArchipelago(seed) {
+  const rnd = rng((seed >>> 0) || 1);
+  const count = 7 + Math.floor(rnd() * 2); // 7~8 个小岛
+  const islands = [];
+  const base = rnd() * Math.PI * 2;
+  const step = (Math.PI * 2) / count;
+  for (let i = 0; i < count; i++) {
+    const ang = base + i * step + (rnd() - 0.5) * step * 0.44;
+    const r = 2.2 + rnd() * 1.5;          // 小岛半径 2.2~3.7
+    const gap = 3.6 + rnd() * 3.8;        // 小岛和大岛之间的空隙 3.6~7.4
+    const dist = ISLE_R + r + gap;        // 小岛中心离大岛中心
+    islands.push({
+      i, ang, r, dist,
+      cx: Math.cos(ang) * dist, cz: Math.sin(ang) * dist,
+      h: 0.16 + rnd() * 0.46,             // 岛面高度
+      seed: 1 + Math.floor(rnd() * 1000000000),
+    });
+  }
+  const bridges = [];
+  // 相邻小岛之间的小桥（围成一圈）
+  for (let i = 0; i < count; i++) bridges.push(makeArchBridge(islands[i], islands[(i + 1) % count], 'ring'));
+  // 两座小桥直通大岛：离大岛最近的一座小岛 + 大致在它对面的那座
+  const byDist = [...islands].sort((p, q) => p.dist - q.dist);
+  const nearA = byDist[0];
+  let nearB = byDist[1];
+  let bestOpp = Infinity;
+  for (const isl of islands) {
+    if (isl === nearA) continue;
+    const d = Math.abs(Math.atan2(Math.sin(isl.ang - nearA.ang - Math.PI), Math.cos(isl.ang - nearA.ang - Math.PI)));
+    if (d < bestOpp) { bestOpp = d; nearB = isl; }
+  }
+  const main = { cx: 0, cz: 0, r: ISLE_R, h: 0 };
+  bridges.push(makeArchBridge(main, nearA, 'main'));
+  if (nearB && nearB !== nearA) bridges.push(makeArchBridge(main, nearB, 'main'));
+  let reach = ISLE_R;
+  for (const isl of islands) reach = Math.max(reach, Math.hypot(isl.cx, isl.cz) + isl.r);
+  ARCH.seed = (seed >>> 0) || 1;
+  ARCH.islands = islands;
+  ARCH.bridges = bridges;
+  ARCH.reach = reach;
+  return true;
+}
+function setArchSeed(seed) {
+  seed = (Math.floor(Number(seed) || 0) >>> 0) || 1;
+  if (ARCH.seed === seed && ARCH.islands.length) return false;
+  return generateArchipelago(seed);
+}
+// 物理：小岛 / 小桥在哪、桥面多高
+function smallIsleAt(x, z) {
+  for (const isl of ARCH.islands) {
+    const dx = x - isl.cx, dz = z - isl.cz;
+    if (dx * dx + dz * dz <= isl.r * isl.r) return isl;
+  }
+  return null;
+}
+function smallIsleWalkAt(x, z) {
+  for (const isl of ARCH.islands) {
+    const dx = x - isl.cx, dz = z - isl.cz;
+    const wr = isl.r - 0.32;
+    if (dx * dx + dz * dz <= wr * wr) return true;
+  }
+  return false;
+}
+function bridgeAt(x, z, forWalk) {
+  for (const b of ARCH.bridges) {
+    const dx = b.bx - b.ax, dz = b.bz - b.az;
+    const l2 = dx * dx + dz * dz || 1e-6;
+    const t = ((x - b.ax) * dx + (z - b.az) * dz) / l2;
+    if (t < -0.02 || t > 1.02) continue;
+    const lat = Math.hypot(x - (b.ax + dx * t), z - (b.az + dz * t));
+    const half = forWalk ? (b.w * 0.5 - 0.07) : (b.w * 0.5 + 0.3);
+    if (lat <= half) return { b, t: t < 0 ? 0 : t > 1 ? 1 : t, lat };
+  }
+  return null;
+}
+function bridgeDeckY(b, t) { return b.ay + (b.by - b.ay) * t; }
+// 浮空岛上“能站的地面高度”：大岛地形 + 小岛岛面 + 桥面（取最高）
+function isleSurfaceY(x, z) {
+  let y = terrainY(x, z);
+  const isl = smallIsleAt(x, z);
+  if (isl && isl.h > y) y = isl.h;
+  const br = bridgeAt(x, z, false);
+  if (br) { const by = bridgeDeckY(br.b, br.t); if (by > y) y = by; }
+  return y;
+}
+
+/* ---------- 小岛与小桥的 3D 模型（合并成一个网格） ---------- */
+function addArchPost(b, cx, yTop, cz, hw, hDown, ux, uz, nx, nz, col) {
+  const y1 = yTop, y0 = yTop - hDown;
+  const A = (su, sn, yy) => [cx + ux * hw * su + nx * hw * sn, yy, cz + uz * hw * su + nz * hw * sn];
+  const a0 = A(-1, -1, y0), a1 = A(1, -1, y0), a2 = A(1, 1, y0), a3 = A(-1, 1, y0);
+  const b0 = A(-1, -1, y1), b1 = A(1, -1, y1), b2 = A(1, 1, y1), b3 = A(-1, 1, y1);
+  b.quad(a0, a1, b1, b0, col);
+  b.quad(a1, a2, b2, b1, col);
+  b.quad(a2, a3, b3, b2, col);
+  b.quad(a3, a0, b0, b3, col);
+  b.quad(b0, b1, b2, b3, col);
+}
+function addArchBridgeMesh(b, br, rnd, WOOD_A, WOOD_B, BEAM) {
+  const dx = br.bx - br.ax, dz = br.bz - br.az;
+  const len = Math.hypot(dx, dz) || 0.01;
+  const ux = dx / len, uz = dz / len;
+  const nx = -uz, nz = ux;
+  const half = br.w * 0.5;
+  const thick = 0.07;
+  const segs = Math.max(2, Math.ceil(len / 0.55));
+  const P = (t, side, dy) => [br.ax + dx * t + nx * half * side, bridgeDeckY(br, t) - dy, br.az + dz * t + nz * half * side];
+  for (let k = 0; k < segs; k++) {
+    const t0 = k / segs, t1 = (k + 1) / segs;
+    const colTop = vary(k % 2 ? WOOD_A : WOOD_B, rnd, 0.05);
+    const colSide = vary(BEAM, rnd, 0.06);
+    b.quadUp(P(t0, -1, 0), P(t0, 1, 0), P(t1, 1, 0), P(t1, -1, 0), colTop);
+    b.quad(P(t0, -1, 0), P(t1, -1, 0), P(t1, -1, thick), P(t0, -1, thick), colSide);
+    b.quad(P(t0, 1, 0), P(t0, 1, thick), P(t1, 1, thick), P(t1, 1, 0), colSide);
+    b.quad(P(t0, -1, thick), P(t1, -1, thick), P(t1, 1, thick), P(t0, 1, thick), vary(BEAM, rnd, 0.05));
+  }
+  // 两侧顶部扶手 + 立柱
+  const railH = 0.34, railW = 0.035, railThick = 0.035;
+  for (const side of [-1, 1]) {
+    const px = nx * (half - 0.02) * side, pz = nz * (half - 0.02) * side;
+    for (let k = 0; k < segs; k++) {
+      const t0 = k / segs, t1 = (k + 1) / segs;
+      const x0 = br.ax + dx * t0 + px, z0 = br.az + dz * t0 + pz;
+      const x1 = br.ax + dx * t1 + px, z1 = br.az + dz * t1 + pz;
+      const y0 = bridgeDeckY(br, t0), y1 = bridgeDeckY(br, t1);
+      const col = vary(BEAM, rnd, 0.05);
+      const pts = [
+        [x0 - nx * railW, y0 + railH - railThick, z0 - nz * railW], [x0 + nx * railW, y0 + railH - railThick, z0 + nz * railW],
+        [x0 + nx * railW, y0 + railH, z0 + nz * railW], [x0 - nx * railW, y0 + railH, z0 - nz * railW],
+      ];
+      const pts1 = pts.map((q) => [q[0] + (x1 - x0), q[1] + (y1 - y0), q[2] + (z1 - z0)]);
+      b.quad(pts[0], pts[1], pts1[1], pts1[0], col);
+      b.quad(pts[2], pts[3], pts1[3], pts1[2], col);
+      b.quad(pts[1], pts[2], pts1[2], pts1[1], col);
+      b.quad(pts[3], pts[0], pts1[0], pts1[3], col);
+    }
+    const posts = Math.max(2, Math.round(len / 2.4));
+    for (let k = 0; k <= posts; k++) {
+      const t = Math.min(0.97, Math.max(0.03, k / posts));
+      const cx = br.ax + dx * t + px, cz = br.az + dz * t + pz;
+      const y = bridgeDeckY(br, t);
+      addArchPost(b, cx, y + railH + 0.03, cz, 0.05, railH + 0.03 + thick, ux, uz, nx, nz, vary(BEAM, rnd, 0.06));
+    }
+  }
+}
+function buildArchipelagoMesh() {
+  const b = makeBuilder();
+  const GRASS = hex('#66b34c'), GRASS2 = hex('#59a646'), EARTH = hex('#7a573a');
+  const ROCK1 = hex('#8b7b6a'), ROCK2 = hex('#766a5d'), ROCK3 = hex('#645c54');
+  const WOOD_A = hex('#b08556'), WOOD_B = hex('#9a7046'), BEAM = hex('#6e4d31');
+  const LEAF = hex('#3f8a3f'), LEAF2 = hex('#5fa84a');
+  const FLOWERS = ['#ffd95e', '#ff9fc4', '#ffffff', '#c9a1ff'];
+  for (const isl of ARCH.islands) {
+    const rnd = rng(isl.seed);
+    const S = 14;
+    const angles = [];
+    const rimR = [];
+    for (let i = 0; i < S; i++) {
+      angles.push((i / S) * Math.PI * 2);
+      rimR.push(isl.r * (0.95 + rnd() * 0.1));
+    }
+    const ring = angles.map((a, i) => [isl.cx + Math.cos(a) * rimR[i], isl.h, isl.cz + Math.sin(a) * rimR[i]]);
+    const center = [isl.cx, isl.h, isl.cz];
+    for (let i = 0; i < S; i++) {
+      const j = (i + 1) % S;
+      b.faceUp(center, ring[i], ring[j], vary(i % 2 ? GRASS : GRASS2, rnd, 0.08));
+    }
+    const e1 = angles.map((a, i) => [isl.cx + Math.cos(a) * rimR[i] * 0.94, isl.h - 0.38 - rnd() * 0.1, isl.cz + Math.sin(a) * rimR[i] * 0.94]);
+    const e2 = angles.map((a, i) => [isl.cx + Math.cos(a) * rimR[i] * 0.74, isl.h - 0.95 - rnd() * 0.18, isl.cz + Math.sin(a) * rimR[i] * 0.74]);
+    const e3 = angles.map((a, i) => [isl.cx + Math.cos(a) * rimR[i] * 0.44, isl.h - 1.65 - rnd() * 0.2, isl.cz + Math.sin(a) * rimR[i] * 0.44]);
+    const tip = [isl.cx + (rnd() - 0.5) * 0.5, isl.h - 2.7 - rnd() * 0.5, isl.cz + (rnd() - 0.5) * 0.5];
+    for (let i = 0; i < S; i++) {
+      const j = (i + 1) % S;
+      b.quad(ring[i], e1[i], e1[j], ring[j], vary(EARTH, rnd, 0.1));
+      b.quad(e1[i], e2[i], e2[j], e1[j], vary(ROCK1, rnd, 0.1));
+      b.quad(e2[i], e3[i], e3[j], e2[j], vary(ROCK2, rnd, 0.1));
+      b.face(e3[i], tip, e3[j], vary(ROCK3, rnd, 0.1));
+    }
+    // 小灌木（装饰，可穿过）
+    const bushes = 1 + Math.floor(rnd() * 2);
+    for (let k = 0; k < bushes; k++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = isl.r * (0.25 + rnd() * 0.35);
+      const bx = isl.cx + Math.cos(a) * rr, bz = isl.cz + Math.sin(a) * rr;
+      const bs = 0.26 + rnd() * 0.12;
+      addIco(b, bx, isl.h + bs * 0.55, bz, bs, bs * 0.72, bs, vary(rnd() < 0.5 ? LEAF : LEAF2, rnd, 0.1), rnd, 0.12);
+    }
+    // 几朵装饰小花
+    for (let k = 0; k < 3; k++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = isl.r * (0.18 + rnd() * 0.5);
+      const fx = isl.cx + Math.cos(a) * rr, fz = isl.cz + Math.sin(a) * rr;
+      const fc = hex(FLOWERS[Math.floor(rnd() * FLOWERS.length)]);
+      addIco(b, fx, isl.h + 0.03, fz, 0.016, 0.045, 0.016, LEAF2, rnd, 0.05);
+      addIco(b, fx, isl.h + 0.08, fz, 0.036, 0.026, 0.036, fc, rnd, 0.06);
+    }
+  }
+  ARCH.bridges.forEach((br, bi) => addArchBridgeMesh(b, br, rng(7000 + bi * 977), WOOD_A, WOOD_B, BEAM));
+  return b;
 }
 
 function buildIsland() {
@@ -1606,6 +1824,17 @@ function rebuildTreeMesh() {
 }
 rebuildTreeMesh();
 
+// 小岛与小桥网格（每份存档一个随机种子；默认先给当前打开的游戏随机一份）
+let archMesh = null;
+function rebuildArchMesh() {
+  if (typeof buildArchipelagoMesh !== 'function') return;
+  const m = upload(buildArchipelagoMesh());
+  if (archMesh) { try { gl.deleteBuffer(archMesh.buf); } catch (err) { /* ignore */ } }
+  archMesh = m;
+}
+setArchSeed(newArchSeed());
+rebuildArchMesh();
+
 const glowMesh = upload(gb);
 const waterfallMesh = upload(wfb);
 const satelliteMesh = upload(buildSatellite());
@@ -2260,7 +2489,7 @@ function groundAt(x, z) {
   const hl = houseLocal(x, z);
   if (Math.abs(hl.x) < 0.62 && hl.z > -0.48 && hl.z < 0.48) return HOUSE_FLOOR_Y;
   if (Math.abs(hl.x) < 0.29 && hl.z >= 0.48 && hl.z < 0.73) return HOUSE_FLOOR_Y;
-  return terrainY(x, z);
+  return isleSurfaceY(x, z); // 大岛地形 + 周围小岛岛面 + 小桥桥面
 }
 
 // 水深：池塘可游泳，溪流只是浅水可以淌过去
@@ -2324,7 +2553,8 @@ function blocked(x, z) {
   }
   // ---- 浮空岛 ----
   const r = Math.hypot(x, z);
-  if (r > ISLE_R - 0.35) return true;
+  const onMain = r <= ISLE_R - 0.35;
+  if (!onMain && !smallIsleWalkAt(x, z) && !bridgeAt(x, z, true)) return true; // 大岛、小岛、桥面以外不能走
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (!b.alive || b.mat === 'torch') continue;
@@ -2631,7 +2861,7 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (pointers.size >= 2) {
     const d = pinchDistance();
     if (pinchPrev > 0 && d > 0) {
-      camTarget.dist = Math.max(8, Math.min(70, camTarget.dist * (pinchPrev / d)));
+      camTarget.dist = Math.max(8, Math.min(132, camTarget.dist * (pinchPrev / d)));
     }
     pinchPrev = d;
   }
@@ -2659,7 +2889,7 @@ canvas.addEventListener('wheel', (e) => {
   if (state.mode !== 'orbit') return;
   e.preventDefault();
   const dy = landscapeOn ? e.deltaX : e.deltaY;
-  camTarget.dist = Math.max(8, Math.min(70, camTarget.dist * Math.exp(dy * 0.0012)));
+  camTarget.dist = Math.max(8, Math.min(132, camTarget.dist * Math.exp(dy * 0.0012)));
   hideHint();
 }, { passive: false });
 
@@ -5052,7 +5282,7 @@ function buildPlaceTarget() {
     if (topY === -Infinity) topY = MC.baseY;
     return { x: gix * BLOCK, y: topY + BLOCK * 0.5, z: giz * BLOCK };
   }
-  const gy = terrainY(gx, gz) + BLOCK * 0.5 + 0.005;
+  const gy = isleSurfaceY(gx, gz) + BLOCK * 0.5 + 0.005;
   return { x: gx, y: gy, z: gz };
 }
 function tryPlace() {
@@ -5066,13 +5296,13 @@ function tryPlace() {
   const inMc = state.world === 'mc';
   if (inMc) {
     if (Math.abs(pt.x) > MC.half || Math.abs(pt.z) > MC.half) { toast('超出世界边界了'); return; }
-  } else if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4) { toast('离边缘太近了'); return; }
+  } else if (Math.hypot(pt.x, pt.z) > ISLE_R - 0.4 && !smallIsleAt(pt.x, pt.z)) { toast('这里放不了方块（离边缘太近）'); return; }
   const occ = blockByKey(blockKey(pt.x, pt.y, pt.z));
   const occMc = inMc ? mcBlockAt(Math.round(pt.x / BLOCK), Math.round((pt.y - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK)) : null;
   if ((occ && occ.alive) || (occMc && occMc.alive)) { toast('这里已经有方块了'); return; }
   const below = blockByKey(blockKey(pt.x, pt.y - BLOCK, pt.z));
   const belowMc = inMc ? mcBlockAt(Math.round(pt.x / BLOCK), Math.round((pt.y - BLOCK - MC.baseY) / BLOCK - 0.5), Math.round(pt.z / BLOCK)) : null;
-  const onGround = !inMc && Math.abs(pt.y - (terrainY(pt.x, pt.z) + BLOCK * 0.5 + 0.005)) < BLOCK * 0.3;
+  const onGround = !inMc && Math.abs(pt.y - (isleSurfaceY(pt.x, pt.z) + BLOCK * 0.5 + 0.005)) < BLOCK * 0.3;
   if (!(below && below.alive) && !(belowMc && belowMc.alive) && !onGround) { toast('需要支撑，先放下面的方块'); return; }
   if (!creative) invTake(cost, 1);
   swingAt = performance.now();
@@ -5710,8 +5940,9 @@ resize();
   const aspect0 = canvas.width / Math.max(1, canvas.height);
   // 根据纵横比把相机拉远到能装下整座大岛
   const tanH = aspect0 >= 1 ? Math.tan((22 * Math.PI) / 180) * aspect0 : Math.tan((25 * Math.PI) / 180);
-  const distNeed = (ISLE_R + 1.3) / tanH / Math.cos(0.34);
-  const dist0 = Math.max(aspect0 < 0.8 ? 48 : 42, Math.min(78, distNeed));
+  const viewR = Math.max(ISLE_R, (ARCH.reach || ISLE_R) + 2.2);
+  const distNeed = viewR / tanH / Math.cos(0.34);
+  const dist0 = Math.max(aspect0 < 0.8 ? 50 : 44, Math.min(122, distNeed));
   DEFAULT_CAM = { az: 0.04, el: 0.34, dist: dist0 };
   cam.az = camTarget.az = DEFAULT_CAM.az;
   cam.el = camTarget.el = DEFAULT_CAM.el;
@@ -5966,7 +6197,7 @@ function render(time) {
       look[2] + cam.dist * Math.cos(cam.el) * Math.cos(cam.az),
     ];
     orbitDbg = { look: [look[0], look[1], look[2]], eye: [eye[0], eye[1], eye[2]] };
-    const proj = M4.perspective(fovy, aspect, 0.1, 120);
+    const proj = M4.perspective(fovy, aspect, 0.1, 360);
     const view = M4.lookAt(eye, look, [0, 1, 0]);
     vp = M4.multiply(proj, view);
   }
@@ -6019,7 +6250,7 @@ function render(time) {
   gl.uniform3fv(mainLoc.uSkyAmbient, cur.skyAmbient);
   gl.uniform3fv(mainLoc.uGroundAmbient, cur.groundAmbient);
   gl.uniform3fv(mainLoc.uFogColor, cur.fog);
-  gl.uniform1f(mainLoc.uFogDensity, fp ? 0.012 : 0.0045);
+  gl.uniform1f(mainLoc.uFogDensity, fp ? 0.012 : 0.0034);
   gl.uniform1f(mainLoc.uTime, time);
 
   // 火把照明：挑离镜头最近的几支火把作为点光源（有照明距离）
@@ -6046,6 +6277,7 @@ function render(time) {
   gl.uniform1f(mainLoc.uTorchPower, 0.35 + 0.9 * cur.windowGlow);
 
   drawMesh(worldMesh, IDENTITY, {});
+  if (archMesh && state.world === 'isle') drawMesh(archMesh, IDENTITY, {});
   if (treeMesh) drawMesh(treeMesh, IDENTITY, {});
   if (MC.built && state.world === 'mc') {
     if (mcDirty) mcRebuildMesh();
@@ -6640,6 +6872,7 @@ function freshSaveData(world) {
     swordCrafted: false,
     pickUpgraded: false,
     satiety: 100,
+    archSeed: newArchSeed(),
     player: { x: 0, z: 0, yaw: 0, pitch: world === 'mc' ? 0.04 : 0 },
     broken: [],
     placed: [],
@@ -7553,6 +7786,7 @@ function collectSave() {
     swordCrafted,
     pickUpgraded,
     satiety,
+    archSeed: ARCH.seed,
     player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, gy: player.ground },
     broken,
     placed,
@@ -7562,6 +7796,16 @@ function collectSave() {
 }
 
 function applySave(s) {
+  // 小岛与小桥：每份存档固定用同一个随机种子；旧存档没有种子时按存档时间算一份，之后固定
+  const seedSaved = Number(s.archSeed);
+  const seedOld = Number(s.ts);
+  const seedUse = Number.isFinite(seedSaved) && seedSaved > 0
+    ? Math.floor(seedSaved)
+    : (Number.isFinite(seedOld) && seedOld > 0 ? (Math.floor(seedOld) % 2147483646) + 1 : 0);
+  if (seedUse && seedUse !== ARCH.seed) {
+    setArchSeed(seedUse);
+    try { rebuildArchMesh(); } catch (err) { /* ignore */ }
+  }
   // 花与成就进度
   const n = Math.max(0, flowerMeshes.length);
   for (let i = 0; i < progress.flowers.length; i++) progress.flowers[i] = Array.isArray(s.flowers) ? s.flowers[i] === true : false;
@@ -7913,7 +8157,7 @@ function startMenuPano() {
   const baseDist = DEFAULT_CAM && DEFAULT_CAM.dist ? DEFAULT_CAM.dist : 48;
   cam.az = camTarget.az = isMc ? 0.7 : 0.32;
   cam.el = camTarget.el = isMc ? 0.5 : 0.26;
-  cam.dist = camTarget.dist = isMc ? 8 : Math.min(66, baseDist * 0.96);
+  cam.dist = camTarget.dist = isMc ? 8 : Math.min(128, baseDist);
   autoOrbit = true;
   if (autoBtn) autoBtn.setAttribute('aria-pressed', 'true');
 }
@@ -8075,6 +8319,16 @@ window.__isle = {
   get stoolPos() { return { x: STOOL_POS.x, z: STOOL_POS.z, yaw: SIT_YAW, pitch: SIT_PITCH, standX: STOOL_STAND.x, standZ: STOOL_STAND.z }; },
   get computerPos() { return { x: COMPUTER_POS.x, z: COMPUTER_POS.z }; },
   chopTree,
+  get archSeed() { return ARCH.seed; },
+  get archMeshCount() { return archMesh ? archMesh.count : 0; },
+  get archInfo() {
+    return {
+      seed: ARCH.seed, reach: ARCH.reach,
+      islands: ARCH.islands.map((q) => ({ x: q.cx, z: q.cz, r: q.r, h: q.h })),
+      bridges: ARCH.bridges.map((q) => ({ ax: q.ax, az: q.az, bx: q.bx, bz: q.bz, ay: q.ay, by: q.by, len: q.len, w: q.w, kind: q.kind })),
+    };
+  },
+  setArchSeed: (seed) => { const ch = setArchSeed(seed); if (ch) { try { rebuildArchMesh(); } catch (err) { /* ignore */ } } return ch; },
   get trees() { return TREES.map((tr) => ({ x: tr.x, z: tr.z, s: tr.s, alive: tr.alive, respawnIn: tr.respawnAt ? Math.round(tr.respawnAt - performance.now()) : 0 })); },
   get treeMeshCount() { return treeMesh ? treeMesh.count : 0; },
   treeInFront,
