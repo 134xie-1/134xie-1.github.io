@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.85';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.85';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.9';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.9';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -39,6 +39,28 @@ const hpWrap = document.getElementById('hpWrap');
 const hpFill = document.getElementById('hpFill');
 const pvpChip = document.getElementById('pvpChip');
 const resBadge = document.getElementById('resBadge');
+// 主线 / 新手教程
+const storyChip = document.getElementById('storyChip');
+const storyChipText = document.getElementById('storyChipText');
+const storyPanel = document.getElementById('storyPanel');
+const storyIntroEl = document.getElementById('storyIntro');
+const storyListEl = document.getElementById('storyList');
+const storyBar = document.getElementById('storyBar');
+const storyPct = document.getElementById('storyPct');
+const storyCoresEl = document.getElementById('storyCores');
+const storyNowEl = document.getElementById('storyNow');
+const storyCloseBtn = document.getElementById('storyClose');
+const storyEndEl = document.getElementById('storyEnd');
+const storyEndStats = document.getElementById('storyEndStats');
+const storyEndStay = document.getElementById('storyEndStay');
+const storyEndMenu = document.getElementById('storyEndMenu');
+const tutHud = document.getElementById('tutHud');
+const tutStepNo = document.getElementById('tutStepNo');
+const tutText = document.getElementById('tutText');
+const tutSkipBtn = document.getElementById('tutSkipBtn');
+const tutExitBtn = document.getElementById('tutExitBtn');
+const tutMarker = document.getElementById('tutMarker');
+const tutNameTag = document.getElementById('tutNameTag');
 const hurtFlashEl = document.getElementById('hurtFlash');
 const toolChips = [...document.querySelectorAll('.tool-chip')];
 
@@ -2253,6 +2275,12 @@ const explorerLegFPMesh = uploadRaw(explorer.legFP);
 const explorerTorsoMesh = uploadRaw(explorer.torso);
 const explorerHeadMesh = uploadRaw(explorer.head);
 const armMesh = uploadRaw(makeArmMesh());
+// 新手教程引导者「ZDY（星期四）」的纸娃娃（蓝色外套）
+const guideExplorer = makeExplorer('#4a86e8', '#2f5fb0');
+const guideLegMesh = uploadRaw(guideExplorer.leg);
+const guideTorsoMesh = uploadRaw(guideExplorer.torso);
+const guideHeadMesh = uploadRaw(guideExplorer.head);
+const guideArmMesh = uploadRaw(makeArmMesh('#4a86e8', '#2f5fb0'));
 
 // 门扇（独立网格，绕铰链开合）
 function makeDoorMesh() {
@@ -2388,6 +2416,497 @@ const progress = {
 };
 for (const a of ACHIEVEMENTS) progress.done[a.id] = false;
 
+/* ============================================================
+   主线「星核归位」 + 新手教程模式（引导：ZDY（星期四））
+   ============================================================ */
+const STORY_CORE_TOTAL = 3;
+const BEACON = { x: -0.23, z: 0.12 }; // 浮空灯台：出生点左前方、小路旁
+const STORY_INTRO = '传说浮空岛靠三枚星核维持光亮。某天夜里，三枚星核从浮空灯里飞了出去，落在周围的小岛上。找回它们，浮空岛就会重新亮起来。';
+function defaultStory() {
+  return { ch: 0, cores: [false, false, false], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false };
+}
+let story = defaultStory();
+let storyChipKey = '';
+let storyPanelOpen = false;
+let storyEndOpen = false;
+let storyPanelHideTimer = 0;
+let storyCoreCache = { seed: 0, list: [] };
+
+const STORY_CHAPTERS = [
+  { id: 'gather', icon: '🌼', title: '花与木', goal: '采 3 朵野花，砍倒 1 棵树',
+    hint: '草地和小树旁有小花，走近点「采下这朵花」；靠近松树点攻击按钮或「砍树 +5🪵」。',
+    check: () => flowerCount >= 3 && !!progress.done.chop, reward: { torch: 2 } },
+  { id: 'craft', icon: '🛠️', title: '动手做', goal: '在背包里做出小工作台或火把',
+    hint: '点 🎒 打开背包，用木料做「工作台」（4 木料）或「火把」（1 木料 + 1 石头）。',
+    check: () => !!progress.done.craft, reward: { wood: 4 } },
+  { id: 'home', icon: '🏮', title: '点亮小屋', goal: '进小屋点亮提灯，再在床上睡一觉',
+    hint: '推开小屋的门，点亮屋里的提灯，走到床边点「小睡片刻」。',
+    check: () => !!(progress.done.lamp && progress.done.sleep), reward: { bread: 1 } },
+  { id: 'night', icon: '🌙', title: '夜里的访客', goal: '夜里出门，击退 1 只丧尸',
+    hint: '在小屋多睡几次直到天黑（每睡一觉时间前进一格），出门把丧尸打退。',
+    check: () => !!progress.done.zombie, reward: { ore: 2 } },
+  { id: 'bridge', icon: '🌉', title: '岛外有岛', goal: '走过小桥，踏上任意一座小岛',
+    hint: '大岛外有一圈小岛和木桥，往任意方向过桥就是了。',
+    check: () => !!story.islandVisited, reward: { torch: 2 } },
+  { id: 'drift', icon: '🛵', title: '风一样的速度', goal: '骑电瓶车漂移蓄满，松开冲刺一次',
+    hint: '点顶栏 🛵 骑上电瓶车，推着摇杆按住「漂移」，等蓄力条满了再松开。',
+    check: () => !!story.driftBoosted, reward: { bread: 1 } },
+  { id: 'cores', icon: '✨', title: '找回三枚星核', goal: '在 3 座小岛上找回 3 枚星核',
+    hint: '星核会发出金色光柱，落在三座随机的小岛上，靠近就能拾取。',
+    check: () => story.cores.every(Boolean), reward: null },
+  { id: 'beacon', icon: '🌟', title: '点亮浮空灯', goal: '带着三枚星核回到大岛的浮空灯台',
+    hint: '浮空灯台就在出生点左前方的小路旁，走近点「放上星核，点亮浮空灯」。',
+    check: () => !!story.beacon, reward: null },
+];
+
+function storyCoreList() {
+  if (storyCoreCache.seed === ARCH.seed && storyCoreCache.list.length) return storyCoreCache.list;
+  const rnd = rng(((ARCH.seed || 1) ^ 0x5bd1e995) >>> 0);
+  const idxs = ARCH.islands.map((_, i) => i);
+  for (let i = idxs.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
+  }
+  const list = idxs.slice(0, STORY_CORE_TOTAL).map((ii) => {
+    const isl = ARCH.islands[ii];
+    const ang = rnd() * Math.PI * 2;
+    const rr = rnd() * Math.min(0.55, isl.r * 0.25);
+    return {
+      island: ii,
+      x: isl.cx + Math.cos(ang) * rr,
+      z: isl.cz + Math.sin(ang) * rr,
+      y: isl.h + 0.62,
+    };
+  });
+  storyCoreCache = { seed: ARCH.seed, list };
+  return list;
+}
+function storyCoreCount() { return story.cores.reduce((n, v) => n + (v ? 1 : 0), 0); }
+
+function syncStoryUI() {
+  if (!storyChip) return;
+  const hide = tutorial.active || state.world === 'mc' || pcMc || pcPageOpen || phoneOpen;
+  if (storyChip.hidden !== hide) storyChip.hidden = hide;
+  const cur = story.ch < STORY_CHAPTERS.length ? STORY_CHAPTERS[story.ch] : null;
+  const txt = cur ? ('⭐ 主线 ' + (story.ch + 1) + '/' + STORY_CHAPTERS.length + ' · ' + cur.title) : '⭐ 主线完成';
+  if (txt !== storyChipKey) { storyChipKey = txt; if (storyChipText) storyChipText.textContent = txt; }
+}
+
+function renderStoryPanel() {
+  if (!storyPanel) return;
+  if (storyIntroEl) storyIntroEl.textContent = STORY_INTRO;
+  const done = story.ch;
+  const pct = Math.round((done / STORY_CHAPTERS.length) * 100);
+  if (storyPct) storyPct.textContent = pct + '%';
+  if (storyBar) storyBar.style.width = pct + '%';
+  if (storyListEl) {
+    storyListEl.innerHTML = STORY_CHAPTERS.map((c, i) => {
+      const cls = i < story.ch ? 'done' : i === story.ch ? 'now' : 'locked';
+      const stateTxt = cls === 'done' ? '✓ 完成' : cls === 'now' ? '进行中' : '未解锁';
+      const goal = cls === 'locked' ? '完成上一章后解锁' : c.goal + (c.id === 'cores' ? '（' + storyCoreCount() + '/3）' : '');
+      const hint = cls === 'now' && c.hint ? '<em>' + c.hint + '</em>' : '';
+      return '<li class="story-item ' + cls + '"><span class="story-ico">' + c.icon + '</span>'
+        + '<span class="story-body"><b>' + (i + 1) + '. ' + c.title + '</b><i>' + goal + '</i>' + hint + '</span>'
+        + '<span class="story-state">' + stateTxt + '</span></li>';
+    }).join('');
+  }
+  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + STORY_CORE_TOTAL;
+  if (storyNowEl) storyNowEl.textContent = story.ch >= STORY_CHAPTERS.length ? '主线完成' : '第 ' + (story.ch + 1) + ' / ' + STORY_CHAPTERS.length + ' 章';
+}
+
+function openStoryPanel() {
+  if (!storyPanel || tutorial.active) return;
+  if (pauseOpen) closePauseMenu(true);
+  keys.clear();
+  renderStoryPanel();
+  story.introSeen = true;
+  storyPanelOpen = true;
+  storyPanel.hidden = false;
+  requestAnimationFrame(() => { if (storyPanelOpen) storyPanel.classList.add('show'); });
+  hideHint();
+}
+function closeStoryPanel() {
+  if (!storyPanel || !storyPanelOpen) return;
+  storyPanelOpen = false;
+  storyPanel.classList.remove('show');
+  clearTimeout(storyPanelHideTimer);
+  storyPanelHideTimer = setTimeout(() => { if (!storyPanelOpen) storyPanel.hidden = true; }, 260);
+  syncStoryUI();
+}
+function scheduleStoryIntro() {
+  if (tutorial.active || devMode || story.introSeen) return;
+  setTimeout(() => {
+    if (tutorial.active || devMode || story.introSeen) return;
+    if (!menuEl || !menuEl.hidden) return;
+    if (pauseOpen || journalOpen || storyPanelOpen || storyEndOpen) return;
+    openStoryPanel();
+  }, 650);
+}
+
+function completeStoryChapter(i) {
+  const ch = STORY_CHAPTERS[i];
+  if (!ch) return;
+  story.ch = i + 1;
+  let rewardTxt = '';
+  if (ch.reward) {
+    const parts = [];
+    for (const k of Object.keys(ch.reward)) {
+      const n = ch.reward[k];
+      invAdd(k, n);
+      parts.push((ITEMS[k] ? ITEMS[k].icon + ITEMS[k].name : k) + '×' + n);
+    }
+    rewardTxt = ' · 奖励 ' + parts.join(' ');
+  }
+  sfx('quest');
+  vibrate('light');
+  toast('⭐ 主线 ' + (i + 1) + '/' + STORY_CHAPTERS.length + ' 完成：' + ch.title + rewardTxt);
+  if (i === STORY_CHAPTERS.length - 1) {
+    story.ended = true;
+    setTimeout(() => { if (!tutorial.active) showStoryEnding(); }, 450);
+  }
+  if (storyPanelOpen) renderStoryPanel();
+  syncStoryUI();
+}
+
+function collectStoryCore(i) {
+  if (tutorial.active || story.cores[i]) return;
+  const cp = storyCoreList()[i];
+  if (!cp) return;
+  story.cores[i] = true;
+  const n = storyCoreCount();
+  sfx('core');
+  vibrate('light');
+  for (let k = 0; k < 12; k++) {
+    const life = 0.55 + Math.random() * 0.3;
+    driftPuffs.push({
+      x: cp.x + (Math.random() - 0.5) * 0.7, y: cp.y - 0.25 + Math.random() * 0.5, z: cp.z + (Math.random() - 0.5) * 0.7,
+      life, max: life, s: 0.06 + Math.random() * 0.05, rot: Math.random() * 6.28,
+    });
+  }
+  if (n >= STORY_CORE_TOTAL) toast('✨ 三枚星核都找到了！带回大岛的浮空灯台吧');
+  else toast('✨ 找到一枚星核（' + n + '/' + STORY_CORE_TOTAL + '）');
+  if (storyPanelOpen) renderStoryPanel();
+  syncStoryUI();
+}
+
+function lightBeacon() {
+  if (tutorial.active || story.beacon) return;
+  if (story.ch !== STORY_CHAPTERS.length - 1) {
+    if (storyCoreCount() < STORY_CORE_TOTAL) toast('浮空灯台还缺星核（已找到 ' + storyCoreCount() + '/' + STORY_CORE_TOTAL + ' 枚）');
+    return;
+  }
+  story.beacon = true;
+  sfx('beacon');
+  vibrate('light');
+  for (let k = 0; k < 18; k++) {
+    const life = 0.8 + Math.random() * 0.7;
+    driftPuffs.push({
+      x: BEACON.x + (Math.random() - 0.5) * 0.8, y: groundAt(BEACON.x, BEACON.z) + 1.0 + Math.random() * 1.2, z: BEACON.z + (Math.random() - 0.5) * 0.8,
+      life, max: life, s: 0.07 + Math.random() * 0.06, rot: Math.random() * 6.28,
+    });
+  }
+  toast('🌟 三枚星核归位，浮空灯亮起来了！');
+}
+
+function showStoryEnding() {
+  if (!storyEndEl || storyEndOpen) return;
+  storyEndOpen = true;
+  const doneCount = ACHIEVEMENTS.reduce((n, a) => n + (progress.done[a.id] ? 1 : 0), 0);
+  if (storyEndStats) {
+    storyEndStats.innerHTML = '<span>🌼 野花 ' + flowerCount + '/' + FLOWER_TOTAL + '</span>'
+      + '<span>📖 手账 ' + doneCount + '/' + ACHIEVEMENTS.length + '</span>'
+      + '<span>✨ 星核 ' + STORY_CORE_TOTAL + '/' + STORY_CORE_TOTAL + '</span>';
+  }
+  storyEndEl.hidden = false;
+  keys.clear();
+  try { stopAttackHold(); } catch (err) { /* ignore */ }
+  vibrate('light');
+}
+async function closeStoryEnding(toMenu) {
+  if (!storyEndEl || !storyEndOpen) return;
+  storyEndOpen = false;
+  storyEndEl.hidden = true;
+  if (toMenu) {
+    try {
+      if (!tutorial.active && (activeSlot === DEV_SLOT || (activeSlot >= 0 && activeSlot < SLOT_COUNT))) await saveToSlot(activeSlot, true);
+    } catch (err) { /* ignore */ }
+    openMenu();
+  }
+  syncStoryUI();
+}
+
+function storyTick() {
+  if (tutorial.active || storyPanelOpen || storyEndOpen) return;
+  if (state.world === 'isle' && !pcMc) {
+    if (!story.islandVisited && smallIsleAt(player.x, player.z)) story.islandVisited = true;
+    const cores = storyCoreList();
+    for (let i = 0; i < cores.length; i++) {
+      if (story.cores[i]) continue;
+      const cp = cores[i];
+      if (Math.hypot(player.x - cp.x, player.z - cp.z) < 0.72) collectStoryCore(i);
+    }
+  }
+  let guard = 0;
+  while (story.ch < STORY_CHAPTERS.length && guard++ < STORY_CHAPTERS.length) {
+    const ch = STORY_CHAPTERS[story.ch];
+    if (!ch.check()) break;
+    completeStoryChapter(story.ch);
+  }
+  syncStoryUI();
+}
+
+/* ---------- 新手教程（临时世界，不写存档） ---------- */
+const TUT_SLOT = -3;
+const TUT_GUIDE_X = 0.9;
+const TUT_GUIDE_Z = 1.26;
+const TUT_START_YAW = 1.214; // 刚进教程时正对着 ZDY（星期四）
+const tutorial = {
+  active: false, step: 0,
+  guide: { x: TUT_GUIDE_X, z: TUT_GUIDE_Z, yaw: -1.93 },
+  lastYaw: 0, lastPitch: 0, lookAcc: 0, jumps: 0,
+  flowerStart: 0, flowerIdx: 2, treeIdx: 0, driftBoosted: false,
+};
+let tutReturn = null;
+
+function tutNearestFlower() {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < FLOWERS.length; i++) {
+    if (flowerMeshes[i].picked) continue;
+    const d = Math.hypot(FLOWERS[i].x - player.x, FLOWERS[i].z - player.z);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function tutNearestTree() {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < TREES.length; i++) {
+    if (!TREES[i].alive) continue;
+    const d = Math.hypot(TREES[i].x - player.x, TREES[i].z - player.z);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+const TUT_STEPS = [
+  { id: 'meet', title: '走到我身边', text: '嗨！我是 ZDY（星期四），欢迎来到浮空岛！先推一下左边的摇杆，走到我身边来吧。',
+    check: () => Math.hypot(player.x - tutorial.guide.x, player.z - tutorial.guide.z) < 1.25 },
+  { id: 'look', title: '转动视角', text: '在屏幕右半边滑动手指，可以转动视角。试着看看四周吧！',
+    check: () => tutorial.lookAcc > 0.5 },
+  { id: 'jump', title: '跳一下', text: '点一下右边的「跳」按钮，试着跳起来！',
+    check: () => tutorial.jumps > 0 },
+  { id: 'flower', title: '采一朵小花', text: '走到那朵发光的小花旁边，点一下「采下这朵花」。',
+    check: () => flowerCount > tutorial.flowerStart },
+  { id: 'chop', title: '砍一棵树', text: '走到小松树旁边，点右边的攻击按钮；或者点屏幕上出现的「砍树 +5🪵」。',
+    check: () => !!progress.done.chop },
+  { id: 'craft', title: '做一个小工作台', text: '点右下角的 🎒 打开背包，点「工作台」做出来（需要 4 木料）。',
+    check: () => !!progress.done.craft },
+  { id: 'ebike', title: '骑上电瓶车', text: '点顶栏的 🛵，骑上电瓶车兜一圈吧！',
+    check: () => riding },
+  { id: 'drift', title: '漂移冲刺', text: '推着摇杆让车往前走，按住右边的「漂移」，等上面蓄力条满了再松开，就能冲刺啦！',
+    check: () => tutorial.driftBoosted },
+  { id: 'finish', title: '教程完成', final: true,
+    text: '太棒了！采花、砍树、做工作台、骑电瓶车和漂移冲刺你都学会了。点下面的「完成教程」回到大厅，然后点「开始游戏」开始你的浮空岛冒险吧！' },
+];
+
+function makeTutorialSave() {
+  const s = freshSaveData('isle');
+  s.ts = Date.now();
+  s.archSeed = 20260101;
+  s.time = 1;
+  s.lampOn = true;
+  s.fireOn = false;
+  s.story = defaultStory();
+  s.story.introSeen = true;
+  s.player = { x: SPAWN.x, z: SPAWN.z, yaw: TUT_START_YAW, pitch: 0.07 };
+  return s;
+}
+
+function tutorialMarkerInfo() {
+  const st = TUT_STEPS[tutorial.step];
+  if (!st || !tutorial.active) return null;
+  if (st.id === 'meet') {
+    return { x: tutorial.guide.x, y: groundAt(tutorial.guide.x, tutorial.guide.z) + 1.48, z: tutorial.guide.z, text: '👋 到我这里来' };
+  }
+  if (st.id === 'flower') {
+    const i = tutorial.flowerIdx;
+    if (flowerMeshes[i] && flowerMeshes[i].picked) tutorial.flowerIdx = tutNearestFlower();
+    const f = FLOWERS[tutorial.flowerIdx];
+    if (!f || !flowerMeshes[tutorial.flowerIdx] || flowerMeshes[tutorial.flowerIdx].picked) return null;
+    return { x: f.x, y: terrainY(f.x, f.z) + 0.55, z: f.z, text: '🌼 采这朵花' };
+  }
+  if (st.id === 'chop') {
+    const tr = TREES[tutorial.treeIdx];
+    if (!tr) return null;
+    if (!tr.alive) { tutorial.treeIdx = tutNearestTree(); }
+    const tr2 = TREES[tutorial.treeIdx];
+    if (!tr2 || !tr2.alive) return null;
+    return { x: tr2.x, y: tr2.baseY + 1.35, z: tr2.z, text: '🌲 砍这棵树' };
+  }
+  return null;
+}
+
+function renderTutorialHud() {
+  if (!tutHud) return;
+  const st = tutorial.active ? TUT_STEPS[tutorial.step] : null;
+  tutHud.hidden = !st;
+  if (!st) {
+    if (tutMarker) tutMarker.hidden = true;
+    if (tutNameTag) tutNameTag.hidden = true;
+    const sb = document.getElementById('scooterBtn');
+    if (sb) sb.classList.remove('tut-pulse');
+    const db = document.getElementById('driftBtn');
+    if (db) db.classList.remove('tut-pulse');
+    return;
+  }
+  if (tutStepNo) tutStepNo.textContent = (tutorial.step + 1) + '/' + TUT_STEPS.length;
+  if (tutText) tutText.textContent = st.text;
+  if (tutSkipBtn) tutSkipBtn.textContent = st.final ? '完成教程' : '跳过这步';
+  const sb = document.getElementById('scooterBtn');
+  if (sb) sb.classList.toggle('tut-pulse', st.id === 'ebike');
+  const db = document.getElementById('driftBtn');
+  if (db) db.classList.toggle('tut-pulse', st.id === 'drift');
+}
+
+function tutorialEnterStep() {
+  const st = TUT_STEPS[tutorial.step];
+  if (!st) return;
+  tutorial.lookAcc = 0;
+  tutorial.lastYaw = player.yaw;
+  tutorial.lastPitch = player.pitch;
+  tutorial.jumps = 0;
+  if (st.id === 'flower') { tutorial.flowerIdx = tutNearestFlower(); tutorial.flowerStart = flowerCount; }
+  if (st.id === 'chop') { tutorial.treeIdx = tutNearestTree(); }
+  if (st.id === 'drift') tutorial.driftBoosted = false;
+  renderTutorialHud();
+}
+
+function tutorialCompleteStep() {
+  const st = TUT_STEPS[tutorial.step];
+  if (!st || st.final) return;
+  sfx('quest');
+  vibrate('light');
+  toast('✓ ' + st.title);
+  tutorial.step++;
+  tutorialEnterStep();
+}
+
+function tutorialSkip() {
+  if (!tutorial.active) return;
+  const st = TUT_STEPS[tutorial.step];
+  if (!st) return;
+  if (st.final) { completeTutorial(); return; }
+  toast('已跳过：' + st.title);
+  tutorial.step++;
+  tutorialEnterStep();
+}
+
+function completeTutorial() {
+  if (!tutorial.active) return;
+  try { myStore.set('tutorialDone', true); } catch (err) { /* ignore */ }
+  exitTutorial(false);
+  toast('新手教程完成！点「开始游戏」开始你的浮空岛冒险吧');
+}
+
+function tutorialTick() {
+  if (!tutorial.active) return;
+  const g = tutorial.guide;
+  const dx = player.x - g.x, dz = player.z - g.z;
+  if (Math.hypot(dx, dz) > 0.08) g.yaw = Math.atan2(dx, -dz);
+  if (pauseOpen || (menuEl && !menuEl.hidden)) {
+    tutorial.lastYaw = player.yaw;
+    tutorial.lastPitch = player.pitch;
+    return;
+  }
+  const st = TUT_STEPS[tutorial.step];
+  if (!st) return;
+  let dy = player.yaw - tutorial.lastYaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  const dp = player.pitch - tutorial.lastPitch;
+  tutorial.lastYaw = player.yaw;
+  tutorial.lastPitch = player.pitch;
+  if (st.id === 'look') tutorial.lookAcc += Math.abs(dy) + Math.abs(dp);
+  if (st.check && st.check()) tutorialCompleteStep();
+}
+
+async function startTutorial() {
+  if (tutorial.active) return;
+  if (sitting) standUpFromStool(true);
+  if (pcMc) return;
+  try { if (pcPageOpen) closeComputerPage(); } catch (err) { /* ignore */ }
+  try { if (phoneOpen) closePhonePage(); } catch (err) { /* ignore */ }
+  try { if (journalOpen) closeJournal(); } catch (err) { /* ignore */ }
+  if (pauseOpen) closePauseMenu(true);
+  if (storyPanelOpen) closeStoryPanel();
+  closeMenu();
+  keys.clear();
+  try { stopAttackHold(); } catch (err) { /* ignore */ }
+  try { stopSwing(); } catch (err) { /* ignore */ }
+  try { if (net.status !== 'off') netLeave(); } catch (err) { /* ignore */ }
+  tutReturn = { slot: activeSlot, world: state.world, mode: state.mode, snapshot: collectSave() };
+  tutorial.active = true;
+  tutorial.step = 0;
+  tutorial.guide = { x: TUT_GUIDE_X, z: TUT_GUIDE_Z, yaw: -1.93 };
+  tutorial.flowerIdx = 2; tutorial.treeIdx = 0; tutorial.driftBoosted = false;
+  tutorial.lookAcc = 0; tutorial.jumps = 0; tutorial.flowerStart = 0;
+  setWorld('isle', true);
+  applySave(makeTutorialSave());
+  activeSlot = TUT_SLOT;
+  setMode('first');
+  hideHint();
+  syncHudHidden();
+  tutorialEnterStep();
+  syncStoryUI();
+  renderTutorialHud();
+}
+
+async function exitTutorial(showToast) {
+  if (!tutorial.active) return;
+  tutorial.active = false;
+  if (tutHud) tutHud.hidden = true;
+  if (tutMarker) tutMarker.hidden = true;
+  if (tutNameTag) tutNameTag.hidden = true;
+  document.body.classList.remove('tutorial-on');
+  if (pauseOpen) closePauseMenu(true);
+  try { closeBag(); } catch (err) { /* ignore */ }
+  try { closeJournal(); } catch (err) { /* ignore */ }
+  keys.clear();
+  try { resetStick(); } catch (err) { /* ignore */ }
+  renderTutorialHud();
+  const ret = tutReturn;
+  tutReturn = null;
+  if (ret && ret.snapshot) {
+    const rw = ret.world === 'mc' ? 'mc' : 'isle';
+    if (state.world !== rw) setWorld(rw, true);
+    applySave(ret.snapshot);
+    activeSlot = ret.slot;
+    if (ret.mode && ret.mode !== state.mode) setMode(ret.mode === 'first' ? 'first' : 'orbit', true);
+  } else {
+    applySave(freshSaveData('isle'));
+    activeSlot = -1;
+  }
+  tutorial.step = 0;
+  syncStoryUI();
+  syncHudHidden();
+  openMenu();
+  if (showToast) toast('已退出新手教程，回到大厅');
+}
+
+/* ---------- 主线/教程的 DOM 事件 ---------- */
+if (storyChip) storyChip.addEventListener('click', () => openStoryPanel());
+if (storyCloseBtn) storyCloseBtn.addEventListener('click', () => closeStoryPanel());
+if (storyPanel) storyPanel.addEventListener('click', (e) => {
+  if (e.target && e.target.getAttribute && e.target.getAttribute('data-close') === 'story') closeStoryPanel();
+});
+if (storyEndStay) storyEndStay.addEventListener('click', () => { closeStoryEnding(false); });
+if (storyEndMenu) storyEndMenu.addEventListener('click', () => { closeStoryEnding(true); });
+if (tutSkipBtn) tutSkipBtn.addEventListener('click', () => tutorialSkip());
+if (tutExitBtn) tutExitBtn.addEventListener('click', () => { exitTutorial(true); });
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') return;
+  if (storyPanelOpen) closeStoryPanel();
+  else if (storyEndOpen) closeStoryEnding(false);
+});
+
 const store = (() => {
   try {
     return window.fishpocket && window.fishpocket.storage ? window.fishpocket.storage : null;
@@ -2397,6 +2916,7 @@ const store = (() => {
 })();
 
 function saveProgress() {
+  if (tutorial.active) return; // 教程是临时世界，不写全局进度
   if (!store) return;
   try {
     const result = store.set('island', {
@@ -2530,6 +3050,8 @@ function endDrift() {
     sfx('boost');
     vibrate('light');
     toast('⚡ 蓄力满格 · 电瓶车冲刺！速度 ×3');
+    if (tutorial.active) tutorial.driftBoosted = true;
+    else story.driftBoosted = true;
   }
 }
 
@@ -2609,6 +3131,7 @@ const COLLIDERS = [
 ];
 // 树干碰撞（砍倒后暂时消失，重新长出来后恢复）和石头碰撞
 for (const tr of TREES) COLLIDERS.push({ x: tr.x, z: tr.z, r: tr.cr, tree: tr.i });
+COLLIDERS.push({ x: BEACON.x, z: BEACON.z, r: 0.32, beacon: true });
 for (const q of OUTER_ROCKS) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
 
 const HOUSE_FLOOR_Y = HOUSE.baseY + HOUSE.floorLocal * HOUSE.S;
@@ -2699,6 +3222,7 @@ function blocked(x, z) {
   for (let i = 0; i < COLLIDERS.length; i++) {
     const c = COLLIDERS[i];
     if (c.tree !== undefined && !TREES[c.tree].alive) continue;
+    if (c.beacon && tutorial.active) continue;
     if (Math.hypot(x - c.x, z - c.z) < c.r + PLAYER_R) return true;
   }
   // 小屋：外墙厚度带 + 门洞 + 室内家具
@@ -3114,6 +3638,7 @@ function doJump() {
   if (state.mode !== 'first' || !player.grounded) return;
   player.velY = 2.35;
   player.grounded = false;
+  if (tutorial.active) tutorial.jumps++;
   sfx('jump');
 }
 jumpBtn.addEventListener('pointerdown', (e) => {
@@ -3126,7 +3651,7 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   const tgt = e.target;
   if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
-  if (pcPageOpen || phoneOpen || pauseOpen) return;
+  if (pcPageOpen || phoneOpen || pauseOpen || storyPanelOpen || storyEndOpen) return;
   if (e.code === 'Space' && state.mode === 'first') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
@@ -3533,6 +4058,15 @@ TREES.forEach((tr) => {
   });
 });
 
+// 浮空灯台：集齐三枚星核后可以点亮浮空灯
+INTERACTABLES.push({
+  x: BEACON.x, z: BEACON.z, r: 1.45,
+  zone: () => state.world === 'isle' && !pcMc && !tutorial.active,
+  active: () => story.ch === STORY_CHAPTERS.length - 1 && !story.beacon && !storyEndOpen,
+  label: () => '放上星核，点亮浮空灯',
+  act: () => lightBeacon(),
+});
+
 let promptTarget = null;
 let promptKeepUntil = 0;
 function setPrompt(it) {
@@ -3549,7 +4083,7 @@ function updateAttackLabel() {
   attackLabel.textContent = blk ? '挖掘' : '攻击';
 }
 function updatePrompt() {
-  if (state.mode !== 'first' || sleepAnim || journalOpen || pcPageOpen || phoneOpen) {
+  if (state.mode !== 'first' || sleepAnim || journalOpen || pcPageOpen || phoneOpen || storyPanelOpen || storyEndOpen) {
     setPrompt(null);
     return;
   }
@@ -5595,6 +6129,74 @@ function makeEbikeMesh() {
   return b.done();
 }
 const scooterMesh = uploadRaw(makeEbikeMesh());
+
+/* ---------- 主线「星核归位」的模型：星核、光柱、浮空灯台 ---------- */
+function addCrystal(b, cx, cy, cz, rx, ry, colA, colB) {
+  const top = [cx, cy + ry, cz], bot = [cx, cy - ry, cz];
+  const ring = [[cx + rx, cy, cz], [cx, cy, cz + rx], [cx - rx, cy, cz], [cx, cy, cz - rx]];
+  const ref = [cx, cy, cz];
+  for (let i = 0; i < 4; i++) {
+    const p0 = ring[i], p1 = ring[(i + 1) % 4];
+    b.face(top, p0, p1, i % 2 ? colA : colB, ref);
+    b.face(bot, p1, p0, i % 2 ? colB : colA, ref);
+  }
+}
+function makeStoryCoreMesh() {
+  const b = miniBuilder(7721);
+  const GOLD = hex('#ffe680'), GOLD2 = hex('#fff8d6'), GOLD3 = hex('#ffc94a'), CYAN = hex('#8fe8ff');
+  addCrystal(b, 0, 0, 0, 0.15, 0.4, GOLD, GOLD2);
+  b.box([-0.34, 0.02, -0.06], [-0.2, 0.16, 0.08], GOLD3);
+  b.box([0.22, -0.16, 0.1], [0.34, -0.02, 0.22], CYAN);
+  b.box([0.05, -0.06, -0.36], [0.18, 0.08, -0.23], GOLD2);
+  return b.done();
+}
+function makeCoreBeamMesh() {
+  const b = miniBuilder(7723);
+  const C = hex('#bff3ff');
+  const w = 0.085, h = 5.2;
+  b.quad([-w, 0, 0], [w, 0, 0], [w, h, 0], [-w, h, 0], C, [0, h * 0.5, 0]);
+  b.quad([0, 0, -w], [0, 0, w], [0, h, w], [0, h, -w], C, [0, h * 0.5, 0]);
+  return b.done();
+}
+function makeBeaconMesh() {
+  const b = miniBuilder(7731);
+  const STONE = hex('#918d86'), STONE2 = hex('#7c7872'), STONE3 = hex('#5f5c58'), MOSS = hex('#6a9c62'), GOLD = hex('#c8a65a');
+  b.box([-0.48, 0.0, -0.48], [0.48, 0.13, 0.48], STONE2);
+  b.box([-0.36, 0.13, -0.36], [0.36, 0.25, 0.36], STONE);
+  b.box([-0.25, 0.25, -0.25], [0.25, 0.38, 0.25], STONE2);
+  b.box([-0.14, 0.38, -0.14], [0.14, 0.98, 0.14], STONE);
+  b.box([-0.155, 0.52, -0.155], [0.155, 0.56, 0.155], GOLD);
+  b.box([-0.155, 0.8, -0.155], [0.155, 0.84, 0.155], GOLD);
+  b.box([-0.16, 0.38, -0.16], [0.16, 0.44, 0.16], STONE3);
+  b.box([-0.3, 0.98, -0.3], [0.3, 1.07, 0.3], STONE3);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.box([sx * 0.24 - 0.035, 1.07, sz * 0.24 - 0.035], [sx * 0.24 + 0.035, 1.3, sz * 0.24 + 0.035], STONE);
+  }
+  b.box([-0.48, 0.13, 0.3], [-0.3, 0.155, 0.48], MOSS);
+  b.box([0.26, 0.13, -0.48], [0.48, 0.155, -0.32], MOSS);
+  b.box([-0.09, 0.62, 0.14], [0.09, 0.74, 0.155], STONE3);
+  return b.done();
+}
+function makeBeaconCrystalMesh() {
+  const b = miniBuilder(7733);
+  addCrystal(b, 0, 0, 0, 0.21, 0.34, hex('#9fe9ff'), hex('#e6fbff'));
+  addCrystal(b, 0.19, -0.08, 0.06, 0.06, 0.11, hex('#7fd4ff'), hex('#d2f5ff'));
+  addCrystal(b, -0.17, 0.05, -0.09, 0.055, 0.1, hex('#b8f0ff'), hex('#e6fbff'));
+  return b.done();
+}
+function makeBeaconBeamMesh() {
+  const b = miniBuilder(7735);
+  const C = hex('#bff3ff'), C2 = hex('#8fe0ff');
+  const w = 0.16, h = 8.5;
+  b.quad([-w, 0, 0], [w, 0, 0], [w * 0.35, h, 0], [-w * 0.35, h, 0], C, [0, h * 0.5, 0]);
+  b.quad([0, 0, -w], [0, 0, w], [0, h, w * 0.35], [0, h, -w * 0.35], C2, [0, h * 0.5, 0]);
+  return b.done();
+}
+const storyCoreMesh = uploadRaw(makeStoryCoreMesh());
+const coreBeamMesh = uploadRaw(makeCoreBeamMesh());
+const beaconMesh = uploadRaw(makeBeaconMesh());
+const beaconCrystalMesh = uploadRaw(makeBeaconCrystalMesh());
+const beaconBeamMesh = uploadRaw(makeBeaconBeamMesh());
 COLLIDERS.push({ x: WORKBENCH.x, z: WORKBENCH.z, r: 0.5 });
 INTERACTABLES.push({
   x: WORKBENCH.x, z: WORKBENCH.z, r: 1.2,
@@ -6214,8 +6816,8 @@ function updatePlayer(dt) {
     player.moving = false;
     return;
   }
-  // 打开电脑页面 / 手机 / 游戏菜单时，游戏角色站着不动
-  if (pcPageOpen || phoneOpen || pauseOpen) {
+  // 打开电脑页面 / 手机 / 游戏菜单 / 主线面板 / 结局时，游戏角色站着不动
+  if (pcPageOpen || phoneOpen || pauseOpen || storyPanelOpen || storyEndOpen) {
     player.moving = false;
     return;
   }
@@ -6454,6 +7056,47 @@ function drawMesh(mesh, model, opts = {}) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
+// 世界坐标 → 舞台像素（给新手教程的名字牌 / 目标标记定位用）
+let frameVp = null;
+function projectToScreen(x, y, z) {
+  const m = frameVp;
+  if (!m) return null;
+  const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (cw <= 0.001) return null;
+  const nx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / cw;
+  const ny = (m[1] * x + m[5] * y + m[9] * z + m[13]) / cw;
+  if (nx < -1.3 || nx > 1.3 || ny < -1.3 || ny > 1.3) return null;
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  return { x: (nx * 0.5 + 0.5) * w, y: (1 - (ny * 0.5 + 0.5)) * h };
+}
+function updateWorldLabels() {
+  const showGuide = tutorial.active && state.world === 'isle' && !pcMc && !menuPano;
+  let nameOk = false, markOk = false;
+  if (showGuide) {
+    const g = tutorial.guide;
+    const gy = groundAt(g.x, g.z);
+    const np = projectToScreen(g.x, gy + 1.0, g.z);
+    if (np && tutNameTag) {
+      tutNameTag.style.left = np.x.toFixed(1) + 'px';
+      tutNameTag.style.top = (np.y - 4).toFixed(1) + 'px';
+      nameOk = true;
+    }
+    const mi = tutorialMarkerInfo();
+    if (mi) {
+      const mp = projectToScreen(mi.x, mi.y, mi.z);
+      if (mp && tutMarker) {
+        tutMarker.textContent = mi.text;
+        tutMarker.style.left = mp.x.toFixed(1) + 'px';
+        tutMarker.style.top = mp.y.toFixed(1) + 'px';
+        markOk = true;
+      }
+    }
+  }
+  if (tutNameTag) tutNameTag.hidden = !nameOk;
+  if (tutMarker) tutMarker.hidden = !markOk;
+}
+
 // 电瓶车（含倾斜）的模型矩阵：+z 朝前 → 与玩家朝向一致
 function ebikeBase(x, y, z, heading, lean) {
   // 车身整体前移 0.16：镜头在坐垫上方（骑手眼睛的位置），车头在前方约半个身高
@@ -6528,6 +7171,7 @@ function render(time) {
     vp = M4.multiply(proj, view);
   }
   const invVp = M4.invert(vp);
+  frameVp = vp;
 
   // --- sky ---
   gl.disable(gl.DEPTH_TEST);
@@ -6723,6 +7367,36 @@ function render(time) {
     }
     drawMesh(zombieMeshes.torso, base, em);
     drawMesh(zombieMeshes.head, base, em);
+  }
+
+  // 主线：浮空灯台与三枚星核（新手教程里不显示）
+  if (state.world === 'isle' && !pcMc && !tutorial.active) {
+    const by = groundAt(BEACON.x, BEACON.z);
+    drawMesh(beaconMesh, M4.model(BEACON.x, by + 0.004, BEACON.z, 0, 1), {});
+    drawMesh(beaconCrystalMesh, M4.model(BEACON.x, by + 1.42 + Math.sin(time * 1.5) * 0.025, BEACON.z, time * 0.35, 1), { emissive: story.beacon ? 1 : 0.22 });
+    const cores = storyCoreList();
+    for (let i = 0; i < cores.length; i++) {
+      if (story.cores[i]) continue;
+      const cp = cores[i];
+      const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
+      drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1), { emissive: 1 });
+    }
+  }
+
+  // 新手教程引导者 ZDY（星期四）
+  if (tutorial.active && state.world === 'isle' && !pcMc) {
+    const g = tutorial.guide;
+    const gy = groundAt(g.x, g.z);
+    const bob = Math.sin(time * 1.8) * 0.008;
+    const base = M4.model(g.x, gy + 0.02 + bob, g.z, Math.PI - g.yaw, 1);
+    for (const side of [-1, 1]) {
+      const m = M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(0)));
+      drawMesh(guideLegMesh, m, {});
+    }
+    drawMesh(guideTorsoMesh, base, {});
+    drawMesh(guideHeadMesh, base, {});
+    const wave = Math.sin(time * 5.5) * 0.22;
+    drawMesh(guideArmMesh, M4.multiply(base, M4.multiply(M4.translate(0.15, 0.405, 0), M4.rotX(-1.45 + wave))), {});
   }
 
   // 第一人称：屏幕下方伸出的一双手臂（走路时随步伐轻摆），右手拿工具
@@ -6938,6 +7612,23 @@ function render(time) {
     }
   }
 
+  // 主线：星核光柱与点亮后的浮空灯光柱
+  if (state.world === 'isle' && !pcMc && !tutorial.active) {
+    const by = groundAt(BEACON.x, BEACON.z);
+    if (story.beacon) {
+      drawMesh(beaconBeamMesh, M4.model(BEACON.x, by + 1.38, BEACON.z, time * 0.12, 1), { alpha: 0.3, emissive: 1 });
+      drawMesh(beaconCrystalMesh, M4.model(BEACON.x, by + 1.42, BEACON.z, time * 0.35, 1.7), { alpha: 0.2, emissive: 1 });
+    }
+    const cores = storyCoreList();
+    for (let i = 0; i < cores.length; i++) {
+      if (story.cores[i]) continue;
+      const cp = cores[i];
+      const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
+      drawMesh(coreBeamMesh, M4.model(cp.x, cy - 0.32, cp.z, i * 1.1 + time * 0.1, 1), { alpha: 0.24, emissive: 1 });
+      drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1.6), { alpha: 0.2, emissive: 1 });
+    }
+  }
+
   // 挖矿碎块
   for (const s of shards) {
     drawMesh(matMeshes[s.mat], M4.model(s.pos[0], s.pos[1], s.pos[2], s.rot, BLOCK * 0.6 * Math.min(1, s.life / 0.5)), { alpha: Math.min(1, s.life / 0.25) });
@@ -6993,6 +7684,7 @@ function render(time) {
 
   gl.depthMask(true);
   gl.disable(gl.BLEND);
+  updateWorldLabels();
 }
 
 /* ---------- main loop ---------- */
@@ -7064,6 +7756,8 @@ function advance(dt) {
     if (timeIndex === 3) toast('🏠 安全屋：丧尸进不来');
   }
   wasInHouse = inH;
+  if (tutorial.active) tutorialTick();
+  else storyTick();
 }
 
 function frame(now) {
@@ -7155,6 +7849,8 @@ if (soundBtn) {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', fn);
   };
+  on('menuTutorialBtn', () => { sfx('click'); startTutorial(); });
+  on('menuStoryBtn', () => { sfx('click'); openStoryPanel(); });
   on('menuPlayBtn', () => { sfx('click'); bmShowScreen('play'); });
   on('playBackBtn', () => { sfx('click'); bmShowScreen('home'); });
   on('profileBackBtn', () => { sfx('click'); bmShowScreen('home'); });
@@ -7224,6 +7920,7 @@ function freshSaveData(world) {
     placed: [],
     mcBroken: [],
     mcPlaced: [],
+    story: defaultStory(),
   };
 }
 
@@ -8137,6 +8834,10 @@ function collectSave() {
     player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, gy: player.ground },
     broken,
     placed,
+    story: {
+      ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
+      introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
+    },
   };
   if (MC.built) { data.mcBroken = mcBroken; data.mcPlaced = mcPlaced; }
   return data;
@@ -8257,6 +8958,20 @@ function applySave(s) {
       }
     }
   }
+  // 主线进度（旧存档没有 story 时从第一章开始，已完成的进度会自动追上）
+  const sStory = s.story && typeof s.story === 'object' ? s.story : {};
+  story.ch = Number.isInteger(sStory.ch) ? Math.max(0, Math.min(STORY_CHAPTERS.length, sStory.ch)) : 0;
+  story.cores = [!!(sStory.cores && sStory.cores[0]), !!(sStory.cores && sStory.cores[1]), !!(sStory.cores && sStory.cores[2])];
+  story.beacon = !!sStory.beacon;
+  story.ended = !!sStory.ended;
+  story.introSeen = !!sStory.introSeen;
+  story.islandVisited = !!sStory.islandVisited;
+  story.driftBoosted = !!sStory.driftBoosted;
+  if (story.beacon) story.ch = STORY_CHAPTERS.length;
+  storyChipKey = '';
+  if (storyPanelOpen) renderStoryPanel();
+  syncStoryUI();
+  if (!tutorial.active && !devMode) scheduleStoryIntro();
   syncJournalUI();
   syncUI();
   if (s.player && state.world === 'mc') {
@@ -8269,6 +8984,7 @@ function applySave(s) {
 }
 
 async function saveToSlot(i, silent) {
+  if (tutorial.active) return; // 新手教程不写任何存档
   let key;
   if (i === DEV_SLOT) {
     if (!devMode) return;
@@ -8425,6 +9141,10 @@ function openPauseMenu() {
   pauseOpen = true;
   const pp = document.getElementById('pausePanel');
   if (pp) pp.hidden = false;
+  const pq = document.getElementById('pauseQuitBtn');
+  if (pq) pq.textContent = tutorial.active ? '退出教程，回到大厅' : '退出游戏并保存';
+  const ps = document.getElementById('pauseSub');
+  if (ps) ps.textContent = tutorial.active ? '新手教程进行中 · 退出后回到大厅' : '已暂停 · 退出时会自动保存到当前存档';
   syncPauseUI();
   hideHint();
   sfx('click');
@@ -8439,6 +9159,7 @@ function closePauseMenu(quiet) {
 }
 // 退出游戏并保存：存回当前存档槽（没有就找第一个空槽），然后回到主界面
 async function pauseSaveAndQuit() {
+  if (tutorial.active) { await exitTutorial(true); return; }
   if (sitting) standUpFromStool(true);
   closePauseMenu(true);
   let saved = false;
@@ -8579,15 +9300,15 @@ if (menuEl) {
 
 // 自动保存到“当前存档”（开发者模式自动存到独立开发者存档）
 setInterval(() => {
-  if ((activeSlot >= 0 || activeSlot === DEV_SLOT) && !sleepAnim && state.mode !== undefined) saveToSlot(activeSlot, true);
+  if (!tutorial.active && (activeSlot >= 0 || activeSlot === DEV_SLOT) && !sleepAnim && state.mode !== undefined) saveToSlot(activeSlot, true);
 }, 15000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && (activeSlot >= 0 || activeSlot === DEV_SLOT)) saveToSlot(activeSlot, true);
+  if (!tutorial.active && document.visibilityState === 'hidden' && (activeSlot >= 0 || activeSlot === DEV_SLOT)) saveToSlot(activeSlot, true);
 });
 
 // 任何弹窗（主界面/游戏菜单/设置/开发者/联机/背包/箱子/工作台/创造/手账）打开时，
 // 自动隐藏游戏内按钮（上岛/陀螺/时间/底部 4 按钮/摇杆/物品栏等），关闭后恢复。
-const HUD_HIDE_MODALS = ['menu', 'pausePanel', 'settingsPanel', 'devPanel', 'netPanel', 'bagPanel', 'chestPanel', 'craftPanel', 'creativePanel', 'journal'];
+const HUD_HIDE_MODALS = ['menu', 'pausePanel', 'settingsPanel', 'devPanel', 'netPanel', 'bagPanel', 'chestPanel', 'craftPanel', 'creativePanel', 'journal', 'storyPanel', 'storyEnd'];
 function syncHudHidden() {
   let open = false;
   for (const id of HUD_HIDE_MODALS) {
@@ -8648,6 +9369,36 @@ window.__isle = {
   get driftConst() {
     return { RIDE_SPEED_MULT, DRIFT_CHARGE_TIME, DRIFT_BOOST_TIME, DRIFT_BOOST_MULT, DRIFT_SPEED_MULT, SCOOTER_DECK };
   },
+  // 主线 / 新手教程调试
+  get story() {
+    return {
+      ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
+      introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
+    };
+  },
+  get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
+  get storyOpen() { return storyPanelOpen; },
+  get storyEndOpen() { return storyEndOpen; },
+  openStoryPanel,
+  closeStoryPanel,
+  storyCoreList: () => storyCoreList().map((c) => ({ ...c })),
+  lightBeacon,
+  achieve,
+  get beacon() { return { ...BEACON }; },
+  get tutorial() {
+    const st = TUT_STEPS[tutorial.step];
+    return {
+      active: tutorial.active, step: tutorial.step, stepId: st ? st.id : null,
+      guide: { ...tutorial.guide }, jumps: tutorial.jumps, lookAcc: tutorial.lookAcc,
+      flowerIdx: tutorial.flowerIdx, treeIdx: tutorial.treeIdx, driftBoosted: tutorial.driftBoosted,
+      text: tutText ? tutText.textContent : '', hudHidden: tutHud ? tutHud.hidden : true,
+    };
+  },
+  get tutSlot() { return TUT_SLOT; },
+  startTutorial,
+  exitTutorial,
+  completeTutorial,
+  tutorialSkip,
   refreshTarget: () => { targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null; promptKeepUntil = 0; updatePrompt(); },
   sitOnStool,
   standUpFromStool,
