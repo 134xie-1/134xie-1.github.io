@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=5.7">
+  <link rel="stylesheet" href="./style.css?v=5.8">
 </head>
 <body>
   <div id="app">
@@ -33,6 +33,7 @@
     <button id="exitBtn" class="exit-btn" type="button" hidden aria-label="退出全屏">✕</button>
     <button id="landBtn2" class="exit-btn land-fs-btn" type="button" hidden aria-label="切换横竖屏">横</button>
     <button id="pcExitBtn" class="pc-exit-btn" type="button" hidden>✕ 退出 · 回到浮空岛</button>
+    <button id="shrinkBtn" class="shrink-btn" type="button" hidden aria-label="缩小">⤡ 缩小</button>
 
     <div id="hint" class="hint">单指拖动旋转 · 双指缩放 · 点「上岛」去走走</div>
     <div id="fpsChip" class="fps-chip" hidden>-- FPS</div>
@@ -151,7 +152,7 @@
       <div class="splash-load"><i></i></div>
       <div class="splash-min-meta">
         <span class="splash-author">作者 134xie</span>
-        <span id="splashVersion" class="splash-version">版本 v5.7</span>
+        <span id="splashVersion" class="splash-version">版本 v5.8</span>
       </div>
     </div>
 
@@ -160,7 +161,7 @@
 
       <!-- 基岩版风格主页 -->
       <div id="bmHome" class="bm-screen bm-home">
-        <div class="bm-topbar" aria-hidden="true"></div>
+        <div class="bm-topbar"><button id="menuFullscreenBtn" class="bm-return-btn" type="button">⛶ 全屏</button></div>
         <div class="bm-logo-wrap">
           <div class="bm-logo" aria-label="浮空岛"><span>浮空岛</span></div>
           <div id="menuSplash" class="bm-splash">由 134xie 打造！</div>
@@ -209,7 +210,7 @@
         </div>
         <div class="bm-footer">
           <div class="bm-footer-left">作者 134xie · 浮空岛</div>
-          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v5.7</span></div>
+          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v5.8</span></div>
         </div>
       </div>
 
@@ -364,6 +365,7 @@
         </div>
         <div class="pause-actions">
           <button id="pauseResumeBtn" class="bm-btn bm-btn-play" type="button">▶ 继续游戏</button>
+          <button id="pauseFullscreenBtn" class="bm-btn bm-btn-slim" type="button">⛶ 全屏放大</button>
           <button id="pauseMoreBtn" class="bm-btn bm-btn-slim" type="button">更多设置</button>
           <button id="pauseQuitBtn" class="bm-btn pause-quit-btn" type="button">退出游戏并保存</button>
         </div>
@@ -474,6 +476,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=5.7"></script>
+  <script type="module" src="./main.js?v=5.8"></script>
 </body>
 </html>
