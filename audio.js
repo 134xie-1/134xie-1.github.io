@@ -131,6 +131,9 @@ export function sfx(name) {
     case 'core': tone({ freq: 880, dur: 0.1, gain: 0.1 }); tone({ freq: 1175, dur: 0.12, gain: 0.1, delay: 0.07 }); tone({ freq: 1568, dur: 0.24, gain: 0.12, delay: 0.14 }); noise({ dur: 0.22, gain: 0.06, filterFreq: 3200, filterType: 'bandpass', q: 1.2, sweepTo: 5200 }); break;
     case 'beacon': tone({ freq: 392, dur: 0.3, gain: 0.1 }); tone({ freq: 523, dur: 0.34, gain: 0.1, delay: 0.12 }); tone({ freq: 659, dur: 0.4, gain: 0.11, delay: 0.25 }); tone({ freq: 784, dur: 0.5, gain: 0.12, delay: 0.38 }); tone({ freq: 1047, dur: 0.8, gain: 0.09, delay: 0.55 }); break;
     case 'tutorial': tone({ freq: 660, dur: 0.08, gain: 0.09 }); tone({ freq: 880, dur: 0.14, gain: 0.1, delay: 0.07 }); break;
+    case 'bossSummon': tone({ freq: 70, freq2: 42, type: 'sawtooth', dur: 1.2, gain: 0.16 }); tone({ freq: 160, freq2: 520, type: 'triangle', dur: 0.9, gain: 0.1, delay: 0.15 }); noise({ dur: 1.1, gain: 0.22, filterFreq: 180, sweepTo: 1400 }); tone({ freq: 880, freq2: 1320, type: 'sine', dur: 0.7, gain: 0.08, delay: 0.35 }); break;
+    case 'bossRoar': tone({ freq: 88, freq2: 58, type: 'sawtooth', dur: 0.7, gain: 0.18 }); noise({ dur: 0.65, gain: 0.18, filterFreq: 300, filterType: 'bandpass', q: 0.8, sweepTo: 160 }); break;
+    case 'bossDown': tone({ freq: 523, dur: 0.16, gain: 0.12 }); tone({ freq: 659, dur: 0.18, gain: 0.12, delay: 0.12 }); tone({ freq: 784, dur: 0.2, gain: 0.12, delay: 0.24 }); tone({ freq: 1047, dur: 0.5, gain: 0.13, delay: 0.36 }); noise({ dur: 0.8, gain: 0.16, filterFreq: 900, sweepTo: 180, delay: 0.05 }); break;
     // 界面
     case 'click': tone({ freq: 700, type: 'triangle', dur: 0.045, gain: 0.09 }); break;
     case 'err': tone({ freq: 200, type: 'square', dur: 0.12, gain: 0.1 }); break;
