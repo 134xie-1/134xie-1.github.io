@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.6';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.6';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.7';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.7';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3142,13 +3142,13 @@ function updatePrompt() {
     setPrompt({ label: () => '打开电脑', act: openComputerPage });
     return;
   }
-  // 看着箱子 → 打开箱子
-  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'chest' && curTool !== 'build') {
+  // 看着箱子 → 打开箱子（拿着方块/放置工具时也能打开；放置走单独的「放置」按钮）
+  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'chest') {
     setPrompt({ label: () => '打开箱子', act: () => openChest(targetedBlock) });
     return;
   }
   // 看着放置的工作台 → 使用工作台（打开完整合成）
-  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'workbench' && curTool !== 'build') {
+  if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'workbench') {
     setPrompt({ label: () => '使用工作台', act: () => openCraftPanel() });
     return;
   }
