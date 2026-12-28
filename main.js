@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.9';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.9';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.0';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.0';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -61,6 +61,10 @@ const tutSkipBtn = document.getElementById('tutSkipBtn');
 const tutExitBtn = document.getElementById('tutExitBtn');
 const tutMarker = document.getElementById('tutMarker');
 const tutNameTag = document.getElementById('tutNameTag');
+const bossBarEl = document.getElementById('bossBar');
+const bossHpText = document.getElementById('bossHpText');
+const bossHpFill = document.getElementById('bossHpFill');
+const summonFlashEl = document.getElementById('summonFlash');
 const hurtFlashEl = document.getElementById('hurtFlash');
 const toolChips = [...document.querySelectorAll('.tool-chip')];
 
@@ -2419,13 +2423,27 @@ for (const a of ACHIEVEMENTS) progress.done[a.id] = false;
 /* ============================================================
    主线「星核归位」 + 新手教程模式（引导：ZDY（星期四））
    ============================================================ */
-const STORY_CORE_TOTAL = 3;
 const BEACON = { x: -0.23, z: 0.12 }; // 浮空灯台：出生点左前方、小路旁
-const STORY_INTRO = '传说浮空岛靠三枚星核维持光亮。某天夜里，三枚星核从浮空灯里飞了出去，落在周围的小岛上。找回它们，浮空岛就会重新亮起来。';
+const STORY_MAIN_CORE = { x: 4.2, z: 2.4 }; // 大岛上的那一枚星核
+const CORE_RING = { x: 0.3, z: -0.1, y: 5.2, r: 1.5 }; // 所有星核归位后浮在正岛上空的位置
+const BOSS_NAME = '星蚀巨兽';
+const BOSS_MAX_HP = 2000;
+const BOSS_DMG = 10;
+const BOSS_SPEED = 0.82;
+const BOSS_ATK_CD = 1.8;
+const BOSS_RANGE = 1.9;
+const BOSS_SPAWN = { x: 3.4, z: 3.2 };
+const STORY_INTRO = '传说浮空岛的每一座岛上，都藏着一枚星核。某天夜里，星核从浮空灯里飞了出来，散落在所有岛上。把星核全部找回来、点亮浮空灯——但要小心，那道强光会唤醒沉睡的巨兽……';
 function defaultStory() {
-  return { ch: 0, cores: [false, false, false], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false };
+  return { ch: 0, cores: [], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false, bossDefeated: false, bossHp: BOSS_MAX_HP };
 }
 let story = defaultStory();
+const boss = {
+  active: false, cutscene: -1, x: BOSS_SPAWN.x, z: BOSS_SPAWN.z, yaw: 0,
+  hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP, atkCd: 0, hurt: 0, atkAnim: 0, anim: 0, spawnT: 0,
+};
+let bossBarKey = '';
+let bossCutFlash = false;
 let storyChipKey = '';
 let storyPanelOpen = false;
 let storyEndOpen = false;
@@ -2451,37 +2469,46 @@ const STORY_CHAPTERS = [
   { id: 'drift', icon: '🛵', title: '风一样的速度', goal: '骑电瓶车漂移蓄满，松开冲刺一次',
     hint: '点顶栏 🛵 骑上电瓶车，推着摇杆按住「漂移」，等蓄力条满了再松开。',
     check: () => !!story.driftBoosted, reward: { bread: 1 } },
-  { id: 'cores', icon: '✨', title: '找回三枚星核', goal: '在 3 座小岛上找回 3 枚星核',
-    hint: '星核会发出金色光柱，落在三座随机的小岛上，靠近就能拾取。',
-    check: () => story.cores.every(Boolean), reward: null },
-  { id: 'beacon', icon: '🌟', title: '点亮浮空灯', goal: '带着三枚星核回到大岛的浮空灯台',
-    hint: '浮空灯台就在出生点左前方的小路旁，走近点「放上星核，点亮浮空灯」。',
+  { id: 'cores', icon: '✨', title: '找齐所有星核', goal: '在每个岛上都找回一枚星核',
+    hint: '大岛和每座小岛上各有一枚星核，会发出金色光柱，靠近就能拾取。',
+    check: () => { const n = storyCoreTotal(); for (let i = 0; i < n; i++) if (!story.cores[i]) return false; return true; }, reward: null },
+  { id: 'beacon', icon: '🌟', title: '点亮浮空灯', goal: '把星核放回大岛的浮空灯台',
+    hint: '浮空灯台就在出生点左前方的小路旁，走近点「放上星核，点亮浮空灯」。它会放出强光并召唤出……',
     check: () => !!story.beacon, reward: null },
+  { id: 'boss', icon: '👾', title: '击败星蚀巨兽', goal: '击败被强光唤醒的 Boss（生命 2000 · 伤害 10）',
+    hint: '它每一下会打掉 10 点生命。吃食物可以回血，用木剑蓄力打它更疼；被击倒会回到出生点。',
+    check: () => !!story.bossDefeated, reward: null },
 ];
 
 function storyCoreList() {
   if (storyCoreCache.seed === ARCH.seed && storyCoreCache.list.length) return storyCoreCache.list;
   const rnd = rng(((ARCH.seed || 1) ^ 0x5bd1e995) >>> 0);
-  const idxs = ARCH.islands.map((_, i) => i);
-  for (let i = idxs.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
-  }
-  const list = idxs.slice(0, STORY_CORE_TOTAL).map((ii) => {
-    const isl = ARCH.islands[ii];
+  const list = [{
+    island: -1,
+    x: STORY_MAIN_CORE.x,
+    z: STORY_MAIN_CORE.z,
+    y: terrainY(STORY_MAIN_CORE.x, STORY_MAIN_CORE.z) + 0.62,
+  }];
+  for (const isl of ARCH.islands) {
     const ang = rnd() * Math.PI * 2;
     const rr = rnd() * Math.min(0.55, isl.r * 0.25);
-    return {
-      island: ii,
+    list.push({
+      island: isl.i,
       x: isl.cx + Math.cos(ang) * rr,
       z: isl.cz + Math.sin(ang) * rr,
       y: isl.h + 0.62,
-    };
-  });
+    });
+  }
   storyCoreCache = { seed: ARCH.seed, list };
   return list;
 }
-function storyCoreCount() { return story.cores.reduce((n, v) => n + (v ? 1 : 0), 0); }
+function storyCoreTotal() { return storyCoreList().length; }
+function storyCoreCount() {
+  let n = 0;
+  const total = storyCoreTotal();
+  for (let i = 0; i < total; i++) if (story.cores[i]) n++;
+  return n;
+}
 
 function syncStoryUI() {
   if (!storyChip) return;
@@ -2503,14 +2530,14 @@ function renderStoryPanel() {
     storyListEl.innerHTML = STORY_CHAPTERS.map((c, i) => {
       const cls = i < story.ch ? 'done' : i === story.ch ? 'now' : 'locked';
       const stateTxt = cls === 'done' ? '✓ 完成' : cls === 'now' ? '进行中' : '未解锁';
-      const goal = cls === 'locked' ? '完成上一章后解锁' : c.goal + (c.id === 'cores' ? '（' + storyCoreCount() + '/3）' : '');
+      const goal = cls === 'locked' ? '完成上一章后解锁' : c.goal + (c.id === 'cores' ? '（' + storyCoreCount() + '/' + storyCoreTotal() + '）' : '');
       const hint = cls === 'now' && c.hint ? '<em>' + c.hint + '</em>' : '';
       return '<li class="story-item ' + cls + '"><span class="story-ico">' + c.icon + '</span>'
         + '<span class="story-body"><b>' + (i + 1) + '. ' + c.title + '</b><i>' + goal + '</i>' + hint + '</span>'
         + '<span class="story-state">' + stateTxt + '</span></li>';
     }).join('');
   }
-  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + STORY_CORE_TOTAL;
+  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal();
   if (storyNowEl) storyNowEl.textContent = story.ch >= STORY_CHAPTERS.length ? '主线完成' : '第 ' + (story.ch + 1) + ' / ' + STORY_CHAPTERS.length + ' 章';
 }
 
@@ -2583,19 +2610,23 @@ function collectStoryCore(i) {
       life, max: life, s: 0.06 + Math.random() * 0.05, rot: Math.random() * 6.28,
     });
   }
-  if (n >= STORY_CORE_TOTAL) toast('✨ 三枚星核都找到了！带回大岛的浮空灯台吧');
-  else toast('✨ 找到一枚星核（' + n + '/' + STORY_CORE_TOTAL + '）');
+  const total = storyCoreTotal();
+  if (n >= total) toast('✨ 所有星核都找到了！带回大岛的浮空灯台吧');
+  else toast('✨ 找到一枚星核（' + n + '/' + total + '）');
   if (storyPanelOpen) renderStoryPanel();
   syncStoryUI();
 }
 
 function lightBeacon() {
   if (tutorial.active || story.beacon) return;
-  if (story.ch !== STORY_CHAPTERS.length - 1) {
-    if (storyCoreCount() < STORY_CORE_TOTAL) toast('浮空灯台还缺星核（已找到 ' + storyCoreCount() + '/' + STORY_CORE_TOTAL + ' 枚）');
+  const total = storyCoreTotal();
+  if (story.ch !== STORY_CHAPTERS.length - 2) {
+    if (storyCoreCount() < total) toast('浮空灯台还缺星核（已找到 ' + storyCoreCount() + '/' + total + ' 枚）');
     return;
   }
   story.beacon = true;
+  story.bossDefeated = false;
+  story.bossHp = BOSS_MAX_HP;
   sfx('beacon');
   vibrate('light');
   for (let k = 0; k < 18; k++) {
@@ -2605,7 +2636,174 @@ function lightBeacon() {
       life, max: life, s: 0.07 + Math.random() * 0.06, rot: Math.random() * 6.28,
     });
   }
-  toast('🌟 三枚星核归位，浮空灯亮起来了！');
+  toast('🌟 星核归位，浮空灯亮起来了！');
+  startBossSummon();
+}
+
+/* ---------- Boss「星蚀巨兽」：2000 血、每下 10 点伤害 ---------- */
+function bossBarSync() {
+  if (!bossBarEl) return;
+  const show = boss.active && !tutorial.active && state.world === 'isle' && !pcMc && !storyEndOpen;
+  if (bossBarEl.hidden !== !show) bossBarEl.hidden = !show;
+  if (!show) return;
+  const hp = Math.max(0, Math.min(boss.maxHp, Math.round(boss.hp)));
+  const key = hp + '/' + boss.maxHp;
+  if (key !== bossBarKey) {
+    bossBarKey = key;
+    if (bossHpText) bossHpText.textContent = hp + ' / ' + boss.maxHp;
+    if (bossHpFill) bossHpFill.style.width = (boss.maxHp > 0 ? (hp / boss.maxHp) * 100 : 0) + '%';
+  }
+}
+function playSummonFlash() {
+  if (!summonFlashEl) return;
+  summonFlashEl.classList.remove('go');
+  void summonFlashEl.offsetWidth;
+  summonFlashEl.classList.add('go');
+}
+function startBossSummon() {
+  boss.cutscene = 0;
+  boss.active = false;
+  boss.hp = BOSS_MAX_HP;
+  boss.maxHp = BOSS_MAX_HP;
+  boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+  boss.atkCd = 1.6; boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7;
+  bossCutFlash = false;
+  story.bossHp = BOSS_MAX_HP;
+  story.bossDefeated = false;
+  bossBarKey = '';
+  bossBarSync();
+}
+function spawnBossNow() {
+  boss.cutscene = -1;
+  boss.active = true;
+  boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+  boss.maxHp = BOSS_MAX_HP;
+  boss.hp = story.bossHp > 0 ? Math.max(1, Math.min(BOSS_MAX_HP, Math.round(story.bossHp))) : BOSS_MAX_HP;
+  story.bossHp = boss.hp;
+  boss.atkCd = 1.6; boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7; boss.anim = 0;
+  bossBarKey = '';
+  bossBarSync();
+  sfx('bossRoar');
+  vibrate('light');
+  pvp.shake = 0.45;
+  toast('👾 ' + BOSS_NAME + ' 出现了！生命 ' + BOSS_MAX_HP + ' · 伤害 ' + BOSS_DMG);
+}
+function syncBossFromStory() {
+  boss.cutscene = -1;
+  boss.active = false;
+  boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0;
+  if (!tutorial.active && story.beacon && !story.bossDefeated) {
+    boss.active = true;
+    boss.maxHp = BOSS_MAX_HP;
+    boss.hp = Math.max(1, Math.min(BOSS_MAX_HP, story.bossHp > 0 ? Math.round(story.bossHp) : BOSS_MAX_HP));
+    story.bossHp = boss.hp;
+    boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z; boss.atkCd = 1.8;
+  }
+  bossBarKey = '';
+  bossBarSync();
+}
+function defeatBoss() {
+  if (story.bossDefeated) return;
+  boss.active = false;
+  boss.cutscene = -1;
+  story.bossDefeated = true;
+  story.bossHp = 0;
+  bossBarKey = '';
+  bossBarSync();
+  sfx('bossDown');
+  pvp.shake = 0.6;
+  const gy = groundAt(boss.x, boss.z);
+  for (let k = 0; k < 30; k++) {
+    const life = 0.7 + Math.random() * 0.6;
+    driftPuffs.push({
+      x: boss.x + (Math.random() - 0.5) * 1.6, y: gy + 0.5 + Math.random() * 1.8, z: boss.z + (Math.random() - 0.5) * 1.6,
+      life, max: life, s: 0.08 + Math.random() * 0.08, rot: Math.random() * 6.28,
+    });
+  }
+  spawnShards({ x: boss.x, y: gy + 1.1, z: boss.z, mat: 'ore' }, 16);
+  toast('🎉 击败了 ' + BOSS_NAME + '！');
+  storyTick();
+}
+function bossTick(dt) {
+  bossBarSync();
+  if (tutorial.active) return;
+  if (state.world !== 'isle' || pcMc) return;
+  if (pauseOpen || storyPanelOpen || storyEndOpen || !menuEl.hidden || journalOpen || sleepAnim) return;
+  const dtc = Math.max(0, Math.min(0.1, dt));
+  if (boss.cutscene >= 0) {
+    const prev = boss.cutscene;
+    boss.cutscene += dtc;
+    if (prev < 1.0 && boss.cutscene >= 1.0 && !bossCutFlash) {
+      bossCutFlash = true;
+      playSummonFlash();
+      pvp.shake = 0.55;
+      sfx('bossSummon');
+    }
+    if (prev < 2.4 && boss.cutscene >= 2.4) {
+      spawnBossNow();
+      bossCutFlash = false;
+    }
+    return;
+  }
+  if (!boss.active) return;
+  boss.anim += dtc;
+  boss.hurt = Math.max(0, boss.hurt - dtc);
+  boss.atkAnim = Math.max(0, boss.atkAnim - dtc);
+  boss.atkCd = Math.max(0, boss.atkCd - dtc);
+  boss.spawnT = Math.max(0, boss.spawnT - dtc);
+  const dx = player.x - boss.x, dz = player.z - boss.z;
+  const d = Math.hypot(dx, dz) || 0.001;
+  boss.yaw = Math.atan2(dx, -dz);
+  const playerOnMain = Math.hypot(player.x, player.z) < ISLE_R - 0.5 && !smallIsleAt(player.x, player.z);
+  if (playerOnMain && d > 1.55) {
+    const nx = boss.x + (dx / d) * BOSS_SPEED * dtc;
+    const nz = boss.z + (dz / d) * BOSS_SPEED * dtc;
+    if (Math.hypot(nx, nz) < ISLE_R - 1.3 && !inHouseZone(nx, nz, 0.12)) { boss.x = nx; boss.z = nz; }
+  }
+  if (state.mode === 'first' && !inHouse() && d < BOSS_RANGE && boss.atkCd <= 0) {
+    boss.atkCd = BOSS_ATK_CD;
+    boss.atkAnim = 0.35;
+    pvpTakeHit(BOSS_DMG, BOSS_NAME);
+  }
+}
+
+function loadStoryFromSave(sStory) {
+  sStory = sStory && typeof sStory === 'object' ? sStory : {};
+  const total = storyCoreTotal();
+  const hasBoss = ('bossDefeated' in sStory) || ('bossHp' in sStory);
+  const rawCh = Number.isInteger(sStory.ch) ? Math.max(0, Math.min(STORY_CHAPTERS.length, sStory.ch)) : 0;
+  const oldCores = Array.isArray(sStory.cores) ? sStory.cores : [];
+  story.cores = new Array(total).fill(false);
+  for (let i = 0; i < Math.min(total, oldCores.length); i++) story.cores[i] = !!oldCores[i];
+  story.ch = rawCh;
+  story.beacon = !!sStory.beacon;
+  story.introSeen = !!sStory.introSeen;
+  story.islandVisited = !!sStory.islandVisited;
+  story.driftBoosted = !!sStory.driftBoosted;
+  story.bossDefeated = !!sStory.bossDefeated;
+  story.bossHp = (sStory.bossHp === undefined || sStory.bossHp === null || !Number.isFinite(Number(sStory.bossHp)))
+    ? BOSS_MAX_HP : Math.max(0, Math.min(BOSS_MAX_HP, Math.round(Number(sStory.bossHp))));
+  // v5.9 及更早的旧存档：当时“三枚星核集齐”即算完成，迁移为所有星核都已找到
+  if (!hasBoss && rawCh >= STORY_CHAPTERS.length - 2 && !story.beacon) {
+    story.cores = new Array(total).fill(true);
+  }
+  if (story.beacon) story.cores = new Array(total).fill(true);
+  if (story.bossDefeated) {
+    story.beacon = true;
+    story.ch = STORY_CHAPTERS.length;
+    story.bossHp = 0;
+    story.ended = true;
+  } else {
+    story.ended = false;
+    if (story.beacon) story.ch = Math.max(story.ch, STORY_CHAPTERS.length - 1);
+    if (story.ch > STORY_CHAPTERS.length - 1) story.ch = STORY_CHAPTERS.length - 1;
+    if (story.bossHp <= 0) story.bossHp = BOSS_MAX_HP;
+  }
+  storyChipKey = '';
+  if (storyPanelOpen) renderStoryPanel();
+  syncStoryUI();
+  syncBossFromStory();
+  if (!tutorial.active && !devMode) scheduleStoryIntro();
 }
 
 function showStoryEnding() {
@@ -2615,7 +2813,8 @@ function showStoryEnding() {
   if (storyEndStats) {
     storyEndStats.innerHTML = '<span>🌼 野花 ' + flowerCount + '/' + FLOWER_TOTAL + '</span>'
       + '<span>📖 手账 ' + doneCount + '/' + ACHIEVEMENTS.length + '</span>'
-      + '<span>✨ 星核 ' + STORY_CORE_TOTAL + '/' + STORY_CORE_TOTAL + '</span>';
+      + '<span>✨ 星核 ' + storyCoreTotal() + '/' + storyCoreTotal() + '</span>'
+      + '<span>👾 ' + BOSS_NAME + ' 已击败</span>';
   }
   storyEndEl.hidden = false;
   keys.clear();
@@ -3779,6 +3978,11 @@ function treeInFront() {
     const d = Math.hypot(dx, dz);
     if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) return -1;
   }
+  if (boss.active && state.world === 'isle') {
+    const dx = boss.x - player.x, dz = boss.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 2.4 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.35) return -1;
+  }
   let best = -1, bestD = 1e9;
   for (const tr of TREES) {
     if (!tr.alive) continue;
@@ -4058,11 +4262,11 @@ TREES.forEach((tr) => {
   });
 });
 
-// 浮空灯台：集齐三枚星核后可以点亮浮空灯
+// 浮空灯台：集齐每座岛的星核后可以点亮浮空灯
 INTERACTABLES.push({
   x: BEACON.x, z: BEACON.z, r: 1.45,
   zone: () => state.world === 'isle' && !pcMc && !tutorial.active,
-  active: () => story.ch === STORY_CHAPTERS.length - 1 && !story.beacon && !storyEndOpen,
+  active: () => story.ch === STORY_CHAPTERS.length - 2 && !story.beacon && !storyEndOpen,
   label: () => '放上星核，点亮浮空灯',
   act: () => lightBeacon(),
 });
@@ -4998,13 +5202,22 @@ if (hotBarEl) {
       hotBarUpdate();
       toast('已选择 ' + def.name);
     } else if (def.food) {
-      if (satiety >= 99.5) { toast('现在还饱着，吃不下'); return; }
+      const canHeal = pvp.hp < 100;
+      if (satiety >= 99.5 && !canHeal) { toast('现在还饱着，吃不下'); return; }
       invTake(s.id, 1);
+      const satBefore = satiety;
       satiety = Math.min(100, satiety + def.food);
+      const gainS = Math.round(satiety - satBefore);
+      const heal = Math.min(Math.round(100 - pvp.hp), def.food);
+      if (heal > 0) pvp.hp = Math.min(100, pvp.hp + heal);
       statsUpdate();
       sfx('eat');
       achieve('food');
-      toast('吃下 ' + def.name + ' 🍽 饱食度 +' + def.food);
+      if (heal > 0) { sfx('heal'); }
+      let eatMsg = '吃下 ' + def.name + ' ' + def.icon;
+      if (gainS > 0) eatMsg += ' · 饱食度 +' + gainS;
+      if (heal > 0) eatMsg += ' · 生命 +' + heal;
+      toast(eatMsg);
     } else {
       toast(def.name + ' ×' + s.n);
     }
@@ -6197,6 +6410,66 @@ const coreBeamMesh = uploadRaw(makeCoreBeamMesh());
 const beaconMesh = uploadRaw(makeBeaconMesh());
 const beaconCrystalMesh = uploadRaw(makeBeaconCrystalMesh());
 const beaconBeamMesh = uploadRaw(makeBeaconBeamMesh());
+
+/* ---------- Boss「星蚀巨兽」的模型（暗紫晶石巨兽，胸口星核发光） ---------- */
+function makeBossBodyMesh() {
+  const b = miniBuilder(7751);
+  const BODY = hex('#2b2442'), BODY2 = hex('#3a3158'), ARMOR = hex('#4e4178'), ARMOR2 = hex('#625394');
+  const HORN = hex('#d9d3f4'), SPIKE = hex('#7a6bb4'), DARK = hex('#1c172e');
+  const bx = (x0, x1, y0, y1, z0, z1, col) => b.box(
+    [Math.min(x0, x1), y0, Math.min(z0, z1)], [Math.max(x0, x1), y1, Math.max(z0, z1)], col);
+  // 下半身：悬浮的晶石簇
+  addCrystal(b, 0, 0.35, 0, 0.5, 0.55, DARK, BODY2);
+  addCrystal(b, -0.42, 0.32, 0.12, 0.16, 0.42, SPIKE, BODY);
+  addCrystal(b, 0.42, 0.3, -0.1, 0.16, 0.42, SPIKE, BODY);
+  addCrystal(b, 0.05, 0.18, -0.38, 0.14, 0.36, BODY2, DARK);
+  // 躯干
+  bx(-0.56, 0.56, 0.68, 1.52, -0.36, 0.36, BODY);
+  bx(-0.44, 0.44, 0.82, 1.3, 0.36, 0.46, ARMOR);
+  bx(-0.22, 0.22, 0.9, 1.22, 0.46, 0.49, DARK);
+  bx(-0.6, 0.6, 1.34, 1.52, -0.4, 0.4, ARMOR2);
+  // 肩甲、手臂、拳头、肩刺
+  for (const s of [-1, 1]) {
+    bx(s * 0.56, s * 0.98, 1.02, 1.46, -0.32, 0.32, ARMOR);
+    bx(s * 0.66, s * 0.9, 1.42, 1.6, -0.24, 0.24, ARMOR2);
+    addCrystal(b, s * 0.8, 1.82, 0.02, 0.1, 0.28, SPIKE, HORN);
+    bx(s * 0.9, s * 1.2, 0.72, 1.22, -0.22, 0.22, BODY2);
+    bx(s * 0.95, s * 1.3, 0.36, 0.76, -0.26, 0.3, ARMOR);
+    bx(s * 1.0, s * 1.28, 0.18, 0.38, -0.18, 0.42, DARK);
+  }
+  // 头 + 角
+  bx(-0.32, 0.32, 1.55, 1.98, -0.16, 0.32, BODY);
+  bx(-0.24, 0.24, 1.58, 1.8, 0.32, 0.42, ARMOR);
+  bx(-0.18, 0.18, 1.84, 2.06, -0.02, 0.26, ARMOR2);
+  addCrystal(b, -0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
+  addCrystal(b, 0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
+  // 背后晶体
+  addCrystal(b, 0, 1.62, -0.44, 0.22, 0.5, SPIKE, BODY2);
+  addCrystal(b, -0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
+  addCrystal(b, 0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
+  return b.done();
+}
+function makeBossGlowMesh() {
+  const b = miniBuilder(7753);
+  const CORE1 = hex('#ff8be6'), CORE2 = hex('#d9b6ff'), EYE = hex('#ffe3ff'), CYAN = hex('#9fe9ff');
+  addCrystal(b, 0, 1.06, 0.5, 0.17, 0.2, CORE1, CORE2);
+  b.box([-0.2, 1.78, 0.42], [-0.07, 1.87, 0.45], EYE);
+  b.box([0.07, 1.78, 0.42], [0.2, 1.87, 0.45], EYE);
+  for (const s of [-1, 1]) addCrystal(b, s * 0.42, 2.28, 0.06, 0.055, 0.12, CYAN, CORE2);
+  addCrystal(b, 0, 2.42, 0.04, 0.07, 0.15, CORE1, CYAN);
+  return b.done();
+}
+function makeBigBeamMesh() {
+  const b = miniBuilder(7755);
+  const C = hex('#d8f8ff'), C2 = hex('#9fe9ff');
+  const w = 0.55, wt = 0.2, h = 22;
+  b.quad([-w, 0, 0], [w, 0, 0], [wt, h, 0], [-wt, h, 0], C, [0, h * 0.5, 0]);
+  b.quad([0, 0, -w], [0, 0, w], [0, h, wt], [0, h, -wt], C2, [0, h * 0.5, 0]);
+  return b.done();
+}
+const bossBodyMesh = uploadRaw(makeBossBodyMesh());
+const bossGlowMesh = uploadRaw(makeBossGlowMesh());
+const bigBeamMesh = uploadRaw(makeBigBeamMesh());
 COLLIDERS.push({ x: WORKBENCH.x, z: WORKBENCH.z, r: 0.5 });
 INTERACTABLES.push({
   x: WORKBENCH.x, z: WORKBENCH.z, r: 1.2,
@@ -6444,6 +6717,23 @@ function attackSwing() {
       }
     }
   }
+  // 打 Boss「星蚀巨兽」
+  if (boss.active && state.world === 'isle' && !tutorial.active) {
+    const bdx = boss.x - player.x, bdz = boss.z - player.z;
+    const bd = Math.hypot(bdx, bdz);
+    if (bd < 2.4 && (bdx * fx + bdz * fz) / Math.max(0.001, bd) > 0.35) {
+      hitAny = true;
+      boss.hp = Math.max(0, boss.hp - dmg);
+      story.bossHp = boss.hp;
+      boss.hurt = 0.28;
+      const kx = bdx / Math.max(bd, 0.01), kz = bdz / Math.max(bd, 0.01);
+      const nbx = boss.x + kx * 0.16, nbz = boss.z + kz * 0.16;
+      if (Math.hypot(nbx, nbz) < ISLE_R - 1.3 && !inHouseZone(nbx, nbz, 0.12)) { boss.x = nbx; boss.z = nbz; }
+      spawnShards({ x: boss.x, y: groundAt(boss.x, boss.z) + 1.2, z: boss.z, mat: 'ore' }, 5);
+      bossBarSync();
+      if (boss.hp <= 0) defeatBoss();
+    }
+  }
   swingAt = performance.now();
   sfx(hitAny ? 'smack' : 'swing');
   if (hitAny) pvp.shake = 0.18;
@@ -6456,9 +6746,9 @@ function pvpTakeHit(dmg, from) {
   hpBarUpdate();
   if (pvp.hp <= 0) {
     pvp.hp = 100;
-    player.x = 0; player.z = 0;
+    player.x = SPAWN.x; player.z = SPAWN.z; player.yaw = SPAWN.yaw; player.pitch = 0.07;
     player.jumpY = 0; player.velY = 0; player.grounded = true;
-    player.ground = groundAt(0, 0);
+    player.ground = groundAt(SPAWN.x, SPAWN.z);
     hpBarUpdate();
     sfx('die');
     toast('你被 ' + (from || '对方') + ' 击倒了，已回到出生点');
@@ -7369,18 +7659,41 @@ function render(time) {
     drawMesh(zombieMeshes.head, base, em);
   }
 
-  // 主线：浮空灯台与三枚星核（新手教程里不显示）
+  // 主线：浮空灯台与星核（新手教程里不显示）
   if (state.world === 'isle' && !pcMc && !tutorial.active) {
     const by = groundAt(BEACON.x, BEACON.z);
     drawMesh(beaconMesh, M4.model(BEACON.x, by + 0.004, BEACON.z, 0, 1), {});
     drawMesh(beaconCrystalMesh, M4.model(BEACON.x, by + 1.42 + Math.sin(time * 1.5) * 0.025, BEACON.z, time * 0.35, 1), { emissive: story.beacon ? 1 : 0.22 });
     const cores = storyCoreList();
-    for (let i = 0; i < cores.length; i++) {
-      if (story.cores[i]) continue;
-      const cp = cores[i];
-      const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
-      drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1), { emissive: 1 });
+    if (story.beacon) {
+      // 星核归位：所有星核浮在正岛（大岛）正上方，慢慢转成一圈
+      for (let i = 0; i < cores.length; i++) {
+        const a = (i / cores.length) * Math.PI * 2 + time * 0.22;
+        const cx = CORE_RING.x + Math.cos(a) * CORE_RING.r;
+        const cz = CORE_RING.z + Math.sin(a) * CORE_RING.r;
+        const cy = CORE_RING.y + Math.sin(time * 1.5 + i * 1.7) * 0.16;
+        drawMesh(storyCoreMesh, M4.model(cx, cy, cz, time * 1.1 + i, 1.05), { emissive: 1 });
+      }
+    } else {
+      for (let i = 0; i < cores.length; i++) {
+        if (story.cores[i]) continue;
+        const cp = cores[i];
+        const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
+        drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1), { emissive: 1 });
+      }
     }
+  }
+
+  // Boss「星蚀巨兽」
+  if (boss.active && state.world === 'isle' && !pcMc && !tutorial.active) {
+    const gy = groundAt(boss.x, boss.z);
+    const bob = Math.sin(time * 1.7) * 0.055 + Math.sin(time * 2.9 + 1.2) * 0.02;
+    const grow = boss.spawnT > 0 ? 1 - 0.55 * (boss.spawnT / 0.7) : 1;
+    const lunge = boss.atkAnim > 0 ? Math.sin(Math.min(1, (0.35 - boss.atkAnim) / 0.35) * Math.PI) * 0.3 : 0;
+    const sc = 1.16 * grow;
+    const bm = M4.multiply(M4.model(boss.x, gy + 0.34 + bob, boss.z, Math.PI - boss.yaw, sc), M4.translate(0, 0, lunge));
+    drawMesh(bossBodyMesh, bm, { emissive: boss.hurt > 0 ? 0.55 : 0 });
+    drawMesh(bossGlowMesh, bm, { emissive: 1 });
   }
 
   // 新手教程引导者 ZDY（星期四）
@@ -7612,20 +7925,37 @@ function render(time) {
     }
   }
 
-  // 主线：星核光柱与点亮后的浮空灯光柱
+  // 主线：星核光柱、归位后的强烈光芒与光晕
   if (state.world === 'isle' && !pcMc && !tutorial.active) {
     const by = groundAt(BEACON.x, BEACON.z);
-    if (story.beacon) {
-      drawMesh(beaconBeamMesh, M4.model(BEACON.x, by + 1.38, BEACON.z, time * 0.12, 1), { alpha: 0.3, emissive: 1 });
-      drawMesh(beaconCrystalMesh, M4.model(BEACON.x, by + 1.42, BEACON.z, time * 0.35, 1.7), { alpha: 0.2, emissive: 1 });
-    }
     const cores = storyCoreList();
-    for (let i = 0; i < cores.length; i++) {
-      if (story.cores[i]) continue;
-      const cp = cores[i];
-      const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
-      drawMesh(coreBeamMesh, M4.model(cp.x, cy - 0.32, cp.z, i * 1.1 + time * 0.1, 1), { alpha: 0.24, emissive: 1 });
-      drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1.6), { alpha: 0.2, emissive: 1 });
+    if (story.beacon) {
+      drawMesh(beaconBeamMesh, M4.model(BEACON.x, by + 1.38, BEACON.z, time * 0.12, 1), { alpha: 0.28, emissive: 1 });
+      drawMesh(beaconCrystalMesh, M4.model(BEACON.x, by + 1.42, BEACON.z, time * 0.35, 1.7), { alpha: 0.2, emissive: 1 });
+      // 星核圈射向天空的强光柱（召唤 Boss 时最亮）
+      let beamA = 0.42;
+      if (boss.cutscene >= 0) {
+        const ct = boss.cutscene;
+        beamA = ct < 0.9 ? 0.3 + (ct / 0.9) * 0.5 : ct < 1.8 ? 0.92 : Math.max(0.36, 0.92 - (ct - 1.8) / 0.8 * 0.5);
+      }
+      beamA = Math.max(0.2, Math.min(0.95, beamA));
+      drawMesh(bigBeamMesh, M4.model(CORE_RING.x, CORE_RING.y - 0.25, CORE_RING.z, time * 0.15, 1), { alpha: beamA, emissive: 1 });
+      drawMesh(bigBeamMesh, M4.model(CORE_RING.x, CORE_RING.y - 0.25, CORE_RING.z, time * 0.15 + 0.78, 1), { alpha: beamA * 0.5, emissive: 1 });
+      for (let i = 0; i < cores.length; i++) {
+        const a = (i / cores.length) * Math.PI * 2 + time * 0.22;
+        const cx = CORE_RING.x + Math.cos(a) * CORE_RING.r;
+        const cz = CORE_RING.z + Math.sin(a) * CORE_RING.r;
+        const cy = CORE_RING.y + Math.sin(time * 1.5 + i * 1.7) * 0.16;
+        drawMesh(storyCoreMesh, M4.model(cx, cy, cz, time * 1.1 + i, 1.75), { alpha: 0.18, emissive: 1 });
+      }
+    } else {
+      for (let i = 0; i < cores.length; i++) {
+        if (story.cores[i]) continue;
+        const cp = cores[i];
+        const cy = cp.y + Math.sin(time * 1.8 + i * 2.1) * 0.08;
+        drawMesh(coreBeamMesh, M4.model(cp.x, cy - 0.32, cp.z, i * 1.1 + time * 0.1, 1), { alpha: 0.24, emissive: 1 });
+        drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1.6), { alpha: 0.2, emissive: 1 });
+      }
     }
   }
 
@@ -7756,8 +8086,13 @@ function advance(dt) {
     if (timeIndex === 3) toast('🏠 安全屋：丧尸进不来');
   }
   wasInHouse = inH;
-  if (tutorial.active) tutorialTick();
-  else storyTick();
+  if (tutorial.active) {
+    tutorialTick();
+    bossBarSync();
+  } else {
+    storyTick();
+    bossTick(dt);
+  }
 }
 
 function frame(now) {
@@ -8501,6 +8836,8 @@ function renderBrowserApp(body) {
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
+    + '<li>主线：每座岛都有一枚星核，全部找齐后到出生点旁的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
+    + '<li>吃食物除了恢复饱食度，也会立刻回血。</li>'
     + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
     + '</ul></div>';
 }
@@ -8837,6 +9174,7 @@ function collectSave() {
     story: {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
+      bossDefeated: story.bossDefeated, bossHp: story.bossHp,
     },
   };
   if (MC.built) { data.mcBroken = mcBroken; data.mcPlaced = mcPlaced; }
@@ -8959,19 +9297,7 @@ function applySave(s) {
     }
   }
   // 主线进度（旧存档没有 story 时从第一章开始，已完成的进度会自动追上）
-  const sStory = s.story && typeof s.story === 'object' ? s.story : {};
-  story.ch = Number.isInteger(sStory.ch) ? Math.max(0, Math.min(STORY_CHAPTERS.length, sStory.ch)) : 0;
-  story.cores = [!!(sStory.cores && sStory.cores[0]), !!(sStory.cores && sStory.cores[1]), !!(sStory.cores && sStory.cores[2])];
-  story.beacon = !!sStory.beacon;
-  story.ended = !!sStory.ended;
-  story.introSeen = !!sStory.introSeen;
-  story.islandVisited = !!sStory.islandVisited;
-  story.driftBoosted = !!sStory.driftBoosted;
-  if (story.beacon) story.ch = STORY_CHAPTERS.length;
-  storyChipKey = '';
-  if (storyPanelOpen) renderStoryPanel();
-  syncStoryUI();
-  if (!tutorial.active && !devMode) scheduleStoryIntro();
+  loadStoryFromSave(s.story);
   syncJournalUI();
   syncUI();
   if (s.player && state.world === 'mc') {
@@ -9192,6 +9518,8 @@ const MENU_SPLASHES = [
   '小心夜里的丧尸！',
   '3 个存档槽等你来！',
   '采花 · 挖矿 · 砍树！',
+  '每个岛都藏着星核！',
+  '小心星蚀巨兽！',
 ];
 
 function bmShowScreen(name) {
@@ -9374,8 +9702,16 @@ window.__isle = {
     return {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
+      bossDefeated: story.bossDefeated, bossHp: story.bossHp,
     };
   },
+  get boss() {
+    return {
+      active: boss.active, cutscene: boss.cutscene, x: boss.x, z: boss.z, yaw: boss.yaw,
+      hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
+    };
+  },
+  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE }; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
   get storyOpen() { return storyPanelOpen; },
   get storyEndOpen() { return storyEndOpen; },
@@ -9499,6 +9835,8 @@ window.__isle = {
   setTool,
   mineSwing,
   attackSwing,
+  setPvpCooldown: (v) => { pvp.cooldown = Math.max(0, Number(v) || 0); },
+  get pvpCooldown() { return pvp.cooldown; },
   breakBlock: (i) => breakBlock(blocks[i]),
   get quarryBlocks() { return blocks.filter((b) => b.quarry).map((b) => ({ x: b.x, y: b.y, z: b.z, mat: b.mat, alive: b.alive, respawnAt: b.respawnAt })); },
   get placedBlocks() { return blocks.filter((b) => b.dynamic && !b.mc).map((b) => ({ x: b.x, y: b.y, z: b.z, mat: b.mat, alive: b.alive, respawnAt: b.respawnAt })); },
