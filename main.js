@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.82';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.82';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.83';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.83';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -190,6 +190,15 @@ const M4 = {
       1, 0, 0, 0,
       0, c, s, 0,
       0, -s, c, 0,
+      0, 0, 0, 1,
+    ]);
+  },
+  rotZ(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([
+      c, s, 0, 0,
+      -s, c, 0, 0,
+      0, 0, 1, 0,
       0, 0, 0, 1,
     ]);
   },
@@ -2193,12 +2202,12 @@ function uploadRaw(mesh) {
   return { buf, count: mesh.count };
 }
 
-function makeArmMesh() {
+function makeArmMesh(jacketHex = '#e0603e', jacketHex2 = '#c64d32', skinHex = '#f1c49c') {
   const rnd = rng(7070);
   const verts = [];
-  const JACKET = hex('#e0603e');
-  const JACKET2 = hex('#c64d32');
-  const SKIN = hex('#f1c49c');
+  const JACKET = hex(jacketHex);
+  const JACKET2 = hex(jacketHex2);
+  const SKIN = hex(skinHex);
   const CUFF = hex('#ead9c0');
   const STRAW = hex('#e7d5a4');
   function face(a, b, c, col, ref) {
@@ -2360,7 +2369,7 @@ const ACHIEVEMENTS = [
   { id: 'mine', icon: '⛏', title: '挖到一块矿石', desc: '矿区的矿石藏在矿堆中间层，用镐子挖' },
   { id: 'craft', icon: '🛠', title: '合成一样东西', desc: '打开背包里的小工作台，或放下工作台打开完整合成' },
   { id: 'place', icon: '🧱', title: '放下一块方块', desc: '选快捷栏里的方块，对着地面点「放置」' },
-  { id: 'scooter', icon: '🛴', title: '骑上平衡车', desc: '点顶栏的 🛴 直接骑，速度变成 3 倍' },
+  { id: 'scooter', icon: '🛵', title: '骑上电瓶车', desc: '点顶栏的 🛵 直接骑，速度 ×3；按住漂移蓄满，松开冲刺' },
   { id: 'computer', icon: '💻', title: '用电脑进入我的世界', desc: '在屋里坐凳子 → 打开电脑 → 点进我的世界' },
   { id: 'phone', icon: '📱', title: '打开奇线手机', desc: '点顶栏的 📱，里面也有微信、QQ 和我的世界' },
   { id: 'mc', icon: '🟩', title: '去我的世界看看', desc: '在主界面选「我的世界」，读取或新建存档' },
@@ -2431,7 +2440,7 @@ let menuPanoSaved = null;
 let pauseOpen = false; // 游戏内菜单（暂停）
 // 坐在凳子上 / 电脑里的我的世界
 let sitting = false;
-// 平衡车：顶栏 🛴 直接骑（不用制作），速度 ×3
+// 电瓶车：顶栏 🛵 直接骑（不用制作），速度 ×3；漂移蓄满松开可冲刺 ×3
 let riding = false;
 let pcMc = false;
 let pcPageOpen = false;
@@ -2445,8 +2454,129 @@ let phoneOpen = false;
 
 const PLAYER_R = 0.11;
 const EYE = 0.5;
-const RIDE_SPEED_MULT = 3;   // 平衡车速度倍率
-const SCOOTER_DECK = 0.12;   // 站在踏板上的高度
+const RIDE_SPEED_MULT = 3;        // 电瓶车平时速度倍率（相对走路）
+const DRIFT_CHARGE_TIME = 1.35;   // 漂移蓄满需要按住的时间（秒）
+const DRIFT_SPEED_MULT = 1.05;    // 漂移滑行时的速度倍率（相对电瓶车平时速度）
+const DRIFT_TURN_RATE = 3.2;      // 漂移时车头向摇杆方向转过去的速度（弧度/秒）
+const DRIFT_BOOST_TIME = 2.0;     // 蓄满松开后的冲刺时间（秒）
+const DRIFT_BOOST_MULT = 3;       // 冲刺速度 = 电瓶车平时速度 ×3
+const SCOOTER_DECK = 0.05;        // 骑电瓶车时视线比站姿抬高一点
+
+/* ---------- 电瓶车漂移 / 蓄力条 / 冲刺 ---------- */
+const driftBtn = document.getElementById('driftBtn');
+const driftHud = document.getElementById('driftHud');
+const driftFill = document.getElementById('driftFill');
+const driftLabel = document.getElementById('driftLabel');
+const driftPct = document.getElementById('driftPct');
+const boostFx = document.getElementById('boostFx');
+let driftBtnHeld = false;
+let driftPointerId = null;
+let driftBtnTxt = '';
+let driftHudKey = '';
+const drift = {
+  active: false, charge: 0, full: false, boost: 0, boostVis: 0,
+  dx: 0, dz: 0, hasDir: false, wasMoving: false, steer: 0, lean: 0,
+};
+const driftPuffs = [];
+let driftPuffAcc = 0;
+
+function driftHeld() { return driftBtnHeld || keys.has('ShiftLeft') || keys.has('ShiftRight'); }
+
+function resetDrift() {
+  const dirty = drift.active || drift.charge > 0 || drift.full || drift.boost > 0 || drift.hasDir
+    || drift.boostVis > 0.001 || Math.abs(drift.lean) > 0.001 || drift.wasMoving || driftPuffs.length > 0;
+  drift.active = false;
+  drift.charge = 0;
+  drift.full = false;
+  drift.boost = 0;
+  drift.boostVis = 0;
+  drift.dx = 0; drift.dz = 0;
+  drift.hasDir = false;
+  drift.wasMoving = false;
+  drift.steer = 0;
+  drift.lean = 0;
+  driftPuffs.length = 0;
+  driftPuffAcc = 0;
+  if (dirty) syncDriftUI();
+}
+
+function startDrift(ix, iz, useLast) {
+  let x = ix, z = iz;
+  if (useLast && drift.hasDir) { x = drift.dx; z = drift.dz; }
+  const l = Math.hypot(x, z) || 1;
+  drift.dx = x / l; drift.dz = z / l;
+  drift.hasDir = true;
+  drift.active = true;
+  drift.charge = 0;
+  drift.full = false;
+  drift.steer = 0;
+  sfx('driftStart');
+  hideHint();
+}
+
+function endDrift() {
+  if (!drift.active) return;
+  drift.active = false;
+  drift.steer = 0;
+  const had = drift.full && riding && !player.swimming;
+  const bx = drift.dx, bz = drift.dz;
+  drift.charge = 0;
+  drift.full = false;
+  if (had) {
+    // 蓄力条拉满后松开：沿着漂移方向冲刺，速度是电瓶车平时速度的 3 倍
+    drift.boost = DRIFT_BOOST_TIME;
+    drift.dx = bx; drift.dz = bz; drift.hasDir = true;
+    sfx('boost');
+    vibrate('light');
+    toast('⚡ 蓄力满格 · 电瓶车冲刺！速度 ×3');
+  }
+}
+
+function syncDriftUI() {
+  const active = riding && drift.active;
+  const boosting = riding && drift.boost > 0;
+  if (driftBtn) {
+    const hide = !riding;
+    if (driftBtn.hidden !== hide) driftBtn.hidden = hide;
+    let label = '漂移';
+    if (boosting) label = '冲刺中';
+    else if (active && drift.full) label = '松开冲刺';
+    else if (active) label = '漂移中';
+    if (label !== driftBtnTxt) { driftBtnTxt = label; driftBtn.textContent = label; }
+    driftBtn.classList.toggle('on', active);
+    driftBtn.classList.toggle('full', active && drift.full);
+    driftBtn.classList.toggle('boost', boosting);
+  }
+  if (boostFx) {
+    const on = boosting;
+    if (boostFx.classList.contains('on') !== on) boostFx.classList.toggle('on', on);
+  }
+  if (!driftHud) return;
+  let show = false, mode = '', pct = 0, text = '';
+  if (boosting) {
+    show = true; mode = 'boost';
+    pct = Math.round((drift.boost / DRIFT_BOOST_TIME) * 100);
+    text = '⚡ 冲刺加速 ×3';
+  } else if (active) {
+    show = true;
+    if (drift.full) { mode = 'full'; pct = 100; text = '蓄力已满 · 松开漂移冲刺'; }
+    else { mode = 'charge'; pct = Math.round(drift.charge * 100); text = '漂移蓄力中'; }
+  } else if (riding) {
+    show = true; mode = 'idle'; pct = 0; text = '漂移蓄力 · 按住「漂移」';
+  }
+  if (driftHud.hidden === show) driftHud.hidden = !show;
+  const key = mode + ':' + pct;
+  if (show && key !== driftHudKey) {
+    driftHudKey = key;
+    driftHud.classList.toggle('full', mode === 'full');
+    driftHud.classList.toggle('boost', mode === 'boost');
+    if (driftFill) driftFill.style.width = pct + '%';
+    if (driftLabel) driftLabel.textContent = text;
+    if (driftPct) driftPct.textContent = pct + '%';
+  } else if (!show) {
+    driftHudKey = '';
+  }
+}
 
 const SPAWN = { x: -0.95, z: 1.95, yaw: 0.795, pitch: 0.07 };
 const player = {
@@ -2652,7 +2782,7 @@ function setMode(m) {
   const fp = m === 'first';
   if (fp && journalOpen) closeJournal();
   if (!fp && gyroOn) setGyro(false);
-  if (!fp && riding) { riding = false; updateScooterBtn(); }
+  if (!fp && riding) { riding = false; updateScooterBtn(); resetDrift(); }
   modeBtn.textContent = fp ? '俯瞰' : '上岛';
   modeBtn.classList.toggle('cta', !fp);
   modeBtn.setAttribute('aria-label', fp ? '切换到俯瞰视角' : '上岛漫游');
@@ -3011,7 +3141,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') toggleGyro();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', () => { keys.clear(); driftBtnHeld = false; driftPointerId = null; if (driftBtn) driftBtn.classList.remove('holding'); });
 
 /* ---------- 主动交互 ---------- */
 
@@ -3146,7 +3276,7 @@ const SIT_PITCH = 0.16;
 function sitOnStool(quiet) {
   if (state.world !== 'isle' || pcMc) return;
   closeComputerPage();
-  if (riding) { riding = false; updateScooterBtn(); }
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   sitting = true;
   player.x = STOOL_POS.x;
   player.z = STOOL_POS.z;
@@ -3176,12 +3306,14 @@ function standUpFromStool(quiet) {
   player.grounded = true;
   if (!quiet) { sfx('step'); toast('站了起来'); }
 }
-/* ---------- 平衡车：顶栏 🛴，不用制作，骑上后速度 ×3，再点一下下车 ---------- */
+/* ---------- 电瓶车：顶栏 🛵，不用制作，骑上后速度 ×3；漂移蓄满松开冲刺；再点一下下车 ---------- */
 function updateScooterBtn() {
   if (!scooterBtn) return;
   scooterBtn.classList.toggle('on', riding);
   scooterBtn.setAttribute('aria-pressed', String(riding));
-  scooterBtn.setAttribute('aria-label', riding ? '下平衡车' : '骑平衡车');
+  scooterBtn.setAttribute('aria-label', riding ? '下电瓶车' : '骑电瓶车');
+  if (driftBtn) driftBtn.hidden = !riding;
+  syncDriftUI();
 }
 function setRiding(on, quiet) {
   on = !!on;
@@ -3191,22 +3323,46 @@ function setRiding(on, quiet) {
     if (state.mode !== 'first') setMode('first');
     if (riding) return;
     riding = true;
+    hideHint();
     if (!quiet) {
       achieve('scooter');
       sfx('scooterOn');
       vibrate('light');
-      toast('🛴 骑上平衡车 · 速度 ×3（再点一下下车）');
+      toast('🛵 骑上电瓶车 · 速度 ×3（按住「漂移」蓄力，满格松开冲刺）');
     }
   } else {
     if (!riding) return;
     riding = false;
-    if (!quiet) { sfx('scooterOff'); toast('下了平衡车'); }
+    if (!quiet) { sfx('scooterOff'); toast('下了电瓶车'); }
+    resetDrift();
   }
   updateScooterBtn();
 }
 function toggleScooter() { setRiding(!riding); }
 if (scooterBtn) scooterBtn.addEventListener('click', toggleScooter);
 updateScooterBtn();
+
+if (driftBtn) {
+  const press = (e) => {
+    e.preventDefault();
+    if (driftPointerId !== null) return;
+    driftPointerId = e.pointerId;
+    driftBtnHeld = true;
+    driftBtn.classList.add('holding');
+    try { driftBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    hideHint();
+  };
+  const release = (e) => {
+    if (e && e.pointerId !== undefined && driftPointerId !== null && e.pointerId !== driftPointerId) return;
+    driftPointerId = null;
+    driftBtnHeld = false;
+    driftBtn.classList.remove('holding');
+  };
+  driftBtn.addEventListener('pointerdown', press);
+  driftBtn.addEventListener('pointerup', release);
+  driftBtn.addEventListener('pointercancel', release);
+  driftBtn.addEventListener('lostpointercapture', release);
+}
 
 function openComputerPage() {
   if (!sitting || pcMc || state.world !== 'isle') return;
@@ -3247,7 +3403,7 @@ async function enterComputerMc() {
   pcEntering = false;
   activeSlot = -1;
   sitting = false;
-  if (riding) { riding = false; updateScooterBtn(); }
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   pcMc = true;
   document.body.classList.add('pc-mc');
   const eb = document.getElementById('pcExitBtn');
@@ -3284,7 +3440,7 @@ async function enterPhoneMc() {
   pcEntering = false;
   activeSlot = -1;
   sitting = false;
-  if (riding) { riding = false; updateScooterBtn(); }
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   pcMc = true;
   document.body.classList.add('pc-mc');
   const eb = document.getElementById('pcExitBtn');
@@ -3699,7 +3855,7 @@ function makeGhostMeshes(colorIdx) {
   const idx = ((colorIdx % PEER_COLORS.length) + PEER_COLORS.length) % PEER_COLORS.length;
   const c = PEER_COLORS[idx];
   const ex = makeExplorer(c, c);
-  return { leg: uploadRaw(ex.leg), torso: uploadRaw(ex.torso), head: uploadRaw(ex.head) };
+  return { leg: uploadRaw(ex.leg), torso: uploadRaw(ex.torso), head: uploadRaw(ex.head), arm: uploadRaw(makeArmMesh(c, c)) };
 }
 function netSetStatus(s) {
   net.status = s;
@@ -5343,55 +5499,101 @@ function makeWorkbenchMesh() {
 }
 const workbenchMesh = uploadRaw(makeWorkbenchMesh());
 
-// 平衡车模型（+z 朝前，轮子着地 y=0）：踏板 + 两个大轮 + 转向杆和车把
-function makeScooterMesh() {
+// 电瓶车模型（+z 朝前，轮子着地 y=0）：前后轮 + 踏板 + 电池仓 + 坐垫 + 车把/大灯/后视镜 + 尾箱
+function makeEbikeMesh() {
   const b = miniBuilder(6117);
-  const BODY = hex('#222a36'), RUBBER = hex('#13161d'), TRIM = hex('#303a4a');
-  const CYAN = hex('#3fd8ff'), WHITE = hex('#f4fbff'), RED = hex('#ff584d'), GRIP = hex('#0d1016');
-  function wheel(cx, cy, cz, r, halfW) {
-    const seg = 10;
-    const ref = [cx, cy, cz];
+  const BODY = hex('#58c4b4'), BODY_D = hex('#3d9f93'), CREAM = hex('#f3ead7'), DARK = hex('#28343e'), TRIM = hex('#3a4a58');
+  const RUBBER = hex('#14171d'), TIRE = hex('#1d222b'), RIM = hex('#cfd8de'), HUB = hex('#5b6772');
+  const SEAT = hex('#2b2522'), GRIP = hex('#0d1016'), CYAN = hex('#49e0ff'), LAMP = hex('#fff3c2'), RED = hex('#ff554a'), PLATE = hex('#f4f1e4');
+  const WHEEL_R = 0.085;
+
+  function wheel(cz, r, halfW) {
+    const seg = 12;
     const pts = [];
     for (let i = 0; i < seg; i++) {
       const a = (i / seg) * Math.PI * 2;
-      pts.push([cy + Math.sin(a) * r, cz + Math.cos(a) * r]);
+      pts.push([r + Math.sin(a) * r, cz + Math.cos(a) * r]);
     }
+    const ref = [0, r, cz];
     for (let i = 0; i < seg; i++) {
       const p0 = pts[i], p1 = pts[(i + 1) % seg];
-      b.quad([cx + halfW, p0[0], p0[1]], [cx + halfW, p1[0], p1[1]], [cx - halfW, p1[0], p1[1]], [cx - halfW, p0[0], p0[1]], RUBBER, ref);
-      b.face([cx + halfW, cy, cz], [cx + halfW, p0[0], p0[1]], [cx + halfW, p1[0], p1[1]], TRIM, ref);
-      b.face([cx - halfW, cy, cz], [cx - halfW, p0[0], p0[1]], [cx - halfW, p1[0], p1[1]], TRIM, ref);
+      b.quad([halfW, p0[0], p0[1]], [halfW, p1[0], p1[1]], [-halfW, p1[0], p1[1]], [-halfW, p0[0], p0[1]], RUBBER, ref);
+      b.face([halfW, r, cz], [halfW, p0[0], p0[1]], [halfW, p1[0], p1[1]], TIRE, ref);
+      b.face([-halfW, r, cz], [-halfW, p0[0], p0[1]], [-halfW, p1[0], p1[1]], TIRE, ref);
     }
-    b.box([cx + halfW - 0.004, cy - 0.018, cz - 0.018], [cx + halfW + 0.004, cy + 0.018, cz + 0.018], CYAN);
-    b.box([cx - halfW - 0.004, cy - 0.018, cz - 0.018], [cx - halfW + 0.004, cy + 0.018, cz + 0.018], CYAN);
+    const rp = [];
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      rp.push([r + Math.sin(a) * r * 0.56, cz + Math.cos(a) * r * 0.56]);
+    }
+    for (let i = 0; i < seg; i++) {
+      const p0 = rp[i], p1 = rp[(i + 1) % seg];
+      b.face([halfW + 0.003, r, cz], [halfW + 0.003, p0[0], p0[1]], [halfW + 0.003, p1[0], p1[1]], RIM, ref);
+      b.face([-halfW - 0.003, r, cz], [-halfW - 0.003, p0[0], p0[1]], [-halfW - 0.003, p1[0], p1[1]], RIM, ref);
+    }
+    b.box([halfW + 0.003, r - 0.02, cz - 0.02], [halfW + 0.008, r + 0.02, cz + 0.02], HUB);
+    b.box([-halfW - 0.008, r - 0.02, cz - 0.02], [-halfW - 0.003, r + 0.02, cz + 0.02], HUB);
   }
-  wheel(-0.148, 0.08, 0, 0.08, 0.028);
-  wheel(0.148, 0.08, 0, 0.08, 0.028);
-  // 轮眉 + 灯条
-  b.box([-0.186, 0.154, -0.082], [-0.11, 0.174, 0.082], TRIM);
-  b.box([0.11, 0.154, -0.082], [0.186, 0.174, 0.082], TRIM);
-  b.box([-0.176, 0.174, -0.03], [-0.12, 0.182, 0.03], CYAN);
-  b.box([0.12, 0.174, -0.03], [0.176, 0.182, 0.03], CYAN);
-  // 踏板、防滑垫、两侧氛围灯、尾部刹车灯
-  b.box([-0.112, 0.092, -0.225], [0.112, 0.105, 0.225], TRIM);
-  b.box([-0.1, 0.105, -0.205], [0.1, 0.126, 0.205], BODY);
-  b.box([-0.072, 0.126, -0.16], [0.072, 0.131, 0.07], GRIP);
-  b.box([-0.117, 0.099, -0.19], [-0.109, 0.118, 0.19], CYAN);
-  b.box([0.109, 0.099, -0.19], [0.117, 0.118, 0.19], CYAN);
-  b.box([-0.06, 0.1, -0.235], [0.06, 0.118, -0.223], RED);
-  // 转向杆、车把、握把、车头灯（在踏板靠前的位置，低头才看得到）
-  b.box([-0.02, 0.12, 0.137], [0.02, 0.455, 0.187], BODY);
-  b.box([-0.014, 0.19, 0.187], [0.014, 0.4, 0.195], TRIM);
-  b.box([-0.009, 0.3, 0.195], [0.009, 0.39, 0.199], CYAN);
-  b.box([-0.024, 0.43, 0.131], [0.024, 0.462, 0.195], TRIM);
-  b.box([-0.175, 0.428, 0.139], [0.175, 0.46, 0.183], BODY);
-  b.box([-0.195, 0.42, 0.131], [-0.13, 0.468, 0.191], GRIP);
-  b.box([0.13, 0.42, 0.131], [0.195, 0.468, 0.191], GRIP);
-  b.box([-0.03, 0.46, 0.139], [0.03, 0.468, 0.183], CYAN);
-  b.box([-0.022, 0.36, 0.195], [0.022, 0.4, 0.205], WHITE);
+
+  wheel(0.31, WHEEL_R, 0.026);
+  wheel(-0.36, WHEEL_R, 0.033);
+
+  // 挡泥板
+  b.box([-0.048, 0.158, 0.235], [0.048, 0.182, 0.398], BODY);
+  b.box([-0.054, 0.16, -0.455], [0.054, 0.188, -0.285], BODY_D);
+
+  // 踏板 + 防滑垫 + 两侧灯条 + 小脚踏
+  b.box([-0.092, 0.102, -0.2], [0.092, 0.136, 0.2], DARK);
+  b.box([-0.078, 0.136, -0.07], [0.078, 0.142, 0.17], TIRE);
+  b.box([-0.097, 0.112, 0.01], [-0.091, 0.152, 0.17], CYAN);
+  b.box([0.091, 0.112, 0.01], [0.097, 0.152, 0.17], CYAN);
+  b.box([-0.148, 0.115, -0.06], [-0.092, 0.132, 0.02], TRIM);
+  b.box([0.092, 0.115, -0.06], [0.148, 0.132, 0.02], TRIM);
+
+  // 后车身 / 电池仓 + 奶油色侧板 + 尾灯 + 牌照
+  b.box([-0.105, 0.134, -0.315], [0.105, 0.264, -0.07], BODY);
+  b.box([-0.109, 0.154, -0.3], [0.109, 0.246, -0.085], CREAM);
+  b.box([-0.11, 0.168, -0.26], [-0.109, 0.185, -0.115], CYAN);
+  b.box([0.109, 0.168, -0.26], [0.11, 0.185, -0.115], CYAN);
+  b.box([-0.046, 0.214, -0.321], [0.046, 0.246, -0.314], RED);
+  b.box([-0.042, 0.15, -0.322], [0.042, 0.2, -0.315], PLATE);
+
+  // 坐垫
+  b.box([-0.076, 0.258, -0.3], [0.076, 0.298, -0.015], SEAT);
+  b.box([-0.058, 0.252, -0.02], [0.058, 0.284, 0.05], SEAT);
+
+  // 后货架 + 尾箱
+  b.box([-0.07, 0.262, -0.43], [0.07, 0.276, -0.33], DARK);
+  b.box([-0.076, 0.276, -0.452], [0.076, 0.394, -0.335], CREAM);
+  b.box([-0.079, 0.326, -0.455], [0.079, 0.344, -0.331], BODY);
+  b.box([-0.042, 0.354, -0.457], [0.042, 0.37, -0.451], RED);
+
+  // 前腿挡板 / 车头：外壳 + 内衬 + 前面板 + 灯带 + 大灯
+  b.box([-0.088, 0.13, 0.13], [0.088, 0.38, 0.205], BODY);
+  b.box([-0.076, 0.15, 0.127], [0.076, 0.36, 0.133], DARK);
+  b.box([-0.044, 0.245, 0.122], [0.044, 0.29, 0.128], TRIM);
+  b.box([-0.058, 0.158, 0.205], [0.058, 0.318, 0.213], CREAM);
+  b.box([-0.052, 0.32, 0.205], [0.052, 0.337, 0.217], CYAN);
+  b.box([-0.042, 0.339, 0.203], [0.042, 0.371, 0.219], LAMP);
+  // 前叉 + 转向柱
+  b.box([-0.06, 0.085, 0.286], [-0.042, 0.235, 0.32], RIM);
+  b.box([0.042, 0.085, 0.286], [0.06, 0.235, 0.32], RIM);
+  b.box([-0.066, 0.235, 0.19], [-0.046, 0.386, 0.248], TRIM);
+  b.box([0.046, 0.235, 0.19], [0.066, 0.386, 0.248], TRIM);
+  // 车把立管 + 车把 + 握把 + 仪表
+  b.box([-0.026, 0.37, 0.172], [0.026, 0.44, 0.212], DARK);
+  b.box([-0.132, 0.43, 0.155], [0.132, 0.456, 0.184], DARK);
+  b.box([-0.174, 0.424, 0.148], [-0.126, 0.462, 0.19], GRIP);
+  b.box([0.126, 0.424, 0.148], [0.174, 0.462, 0.19], GRIP);
+  b.box([-0.038, 0.456, 0.156], [0.038, 0.466, 0.182], CYAN);
+  // 后视镜
+  b.box([-0.158, 0.456, 0.158], [-0.149, 0.487, 0.167], RIM);
+  b.box([0.149, 0.456, 0.158], [0.158, 0.487, 0.167], RIM);
+  b.box([-0.19, 0.486, 0.15], [-0.142, 0.514, 0.17], DARK);
+  b.box([0.142, 0.486, 0.15], [0.19, 0.514, 0.17], DARK);
   return b.done();
 }
-const scooterMesh = uploadRaw(makeScooterMesh());
+const scooterMesh = uploadRaw(makeEbikeMesh());
 COLLIDERS.push({ x: WORKBENCH.x, z: WORKBENCH.z, r: 0.5 });
 INTERACTABLES.push({
   x: WORKBENCH.x, z: WORKBENCH.z, r: 1.2,
@@ -6051,21 +6253,79 @@ function updatePlayer(dt) {
   if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
   const mag = Math.hypot(mx, my);
+  const hasIn = mag > 0.06;
+  const sc = hasIn ? Math.min(1, mag) / mag : 0;
+  const fwd = my * sc;
+  const strafe = mx * sc;
+  const fx = Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  const rx = Math.cos(player.yaw);
+  const rz = Math.sin(player.yaw);
+  const inX = fx * fwd + rx * strafe;
+  const inZ = fz * fwd + rz * strafe;
+  const baseSpeed = player.swimming ? 0.62 : (depth > 0.05 ? 1.0 : 1.25);
+
+  // 电瓶车：按住漂移开始蓄力；松开时蓄满就冲刺
+  if (riding) {
+    if (drift.boost > 0) drift.boost = Math.max(0, drift.boost - dt);
+    if (player.swimming) {
+      drift.boost = 0;
+      if (drift.active) { drift.active = false; drift.charge = 0; drift.full = false; drift.steer = 0; }
+    } else {
+      const held = driftHeld();
+      if (drift.active) {
+        if (!held) endDrift();
+      } else if (held && hasIn && drift.boost <= 0) {
+        startDrift(inX, inZ, drift.wasMoving && drift.hasDir);
+      }
+    }
+  } else if (drift.active || drift.charge > 0 || drift.full || drift.boost > 0 || drift.hasDir || driftPuffs.length) {
+    resetDrift();
+  }
+
   let moving = false;
-  if (mag > 0.06) {
-    const sc = Math.min(1, mag) / mag;
-    const fwd = my * sc;
-    const strafe = mx * sc;
-    const fx = Math.sin(player.yaw);
-    const fz = -Math.cos(player.yaw);
-    const rx = Math.cos(player.yaw);
-    const rz = Math.sin(player.yaw);
-    const vx = fx * fwd + rx * strafe;
-    const vz = fz * fwd + rz * strafe;
-    const baseSpeed = player.swimming ? 0.62 : (depth > 0.05 ? 1.0 : 1.25);
-    const speed = baseSpeed * (riding ? RIDE_SPEED_MULT : 1);
-    const nx = player.x + vx * speed * dt;
-    const nz = player.z + vz * speed * dt;
+  let moveX = 0, moveZ = 0, speed = 0;
+  if (riding) {
+    if (drift.active) {
+      // 漂移：车头慢慢转向摇杆方向，滑出弧线
+      if (hasIn) {
+        const a0 = Math.atan2(drift.dz, drift.dx);
+        const a1 = Math.atan2(inZ, inX);
+        let da = a1 - a0;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        const maxTurn = DRIFT_TURN_RATE * dt;
+        const turn = Math.max(-maxTurn, Math.min(maxTurn, da));
+        const a = a0 + turn;
+        drift.dx = Math.cos(a);
+        drift.dz = Math.sin(a);
+        drift.hasDir = true;
+        drift.steer += (Math.max(-1, Math.min(1, strafe + turn * 2.2)) - drift.steer) * Math.min(1, dt * 10);
+      } else {
+        drift.steer += (0 - drift.steer) * Math.min(1, dt * 8);
+      }
+      moveX = drift.dx; moveZ = drift.dz;
+      speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_SPEED_MULT;
+    } else if (drift.boost > 0) {
+      if (hasIn) {
+        const il = Math.hypot(inX, inZ) || 1;
+        drift.dx = inX / il; drift.dz = inZ / il; drift.hasDir = true;
+      } else if (!drift.hasDir) {
+        drift.dx = fx; drift.dz = fz; drift.hasDir = true;
+      }
+      moveX = drift.dx; moveZ = drift.dz;
+      speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_BOOST_MULT;
+    } else if (hasIn) {
+      moveX = inX; moveZ = inZ;
+      speed = baseSpeed * RIDE_SPEED_MULT;
+    }
+  } else if (hasIn) {
+    moveX = inX; moveZ = inZ;
+    speed = baseSpeed;
+  }
+
+  if (speed > 0 && (moveX || moveZ)) {
+    const nx = player.x + moveX * speed * dt;
+    const nz = player.z + moveZ * speed * dt;
     if (!blocked(nx, nz)) {
       player.x = nx;
       player.z = nz;
@@ -6079,11 +6339,52 @@ function updatePlayer(dt) {
     }
     if (moving) {
       const prevStep = Math.floor(player.walkPhase / Math.PI);
-      player.walkPhase += dt * 7.5 * Math.min(1, mag);
+      player.walkPhase += dt * 7.5 * Math.min(1, mag) * (riding ? 1.3 : 1);
       if (Math.floor(player.walkPhase / Math.PI) !== prevStep && player.grounded) sfx('step');
+      // 平时骑行也记住移动方向，按漂移时能顺着惯性滑一下
+      if (riding && !drift.active && drift.boost <= 0) {
+        const ml = Math.hypot(moveX, moveZ) || 1;
+        drift.dx = moveX / ml; drift.dz = moveZ / ml; drift.hasDir = true;
+      }
     }
   }
   player.moving = moving;
+
+  // 漂移蓄力：滑行时慢慢充满，满了响一声
+  if (riding && drift.active && moving && !drift.full) {
+    drift.charge = Math.min(1, drift.charge + dt / DRIFT_CHARGE_TIME);
+    if (drift.charge >= 1) {
+      drift.full = true;
+      sfx('driftFull');
+      vibrate('light');
+      toast('⚡ 漂移蓄力满了！松开「漂移」冲刺');
+    }
+  }
+
+  // 冲刺 / 漂移的视觉平滑与尘土
+  {
+    const boostTarget = drift.boost > 0 ? 1 : 0;
+    drift.boostVis += (boostTarget - drift.boostVis) * Math.min(1, dt * 9);
+    let leanTarget = 0;
+    if (riding && drift.active) leanTarget = Math.max(-1, Math.min(1, drift.steer * 0.9 + strafe * 0.35));
+    else if (riding && drift.boost > 0) leanTarget = Math.max(-1, Math.min(1, strafe * 0.45));
+    drift.lean += (leanTarget - drift.lean) * Math.min(1, dt * 9);
+    if (riding && moving && (drift.active || drift.boost > 0)) {
+      driftPuffAcc -= dt;
+      if (driftPuffAcc <= 0) {
+        driftPuffAcc = drift.boost > 0 ? 0.03 : 0.055;
+        const life = drift.boost > 0 ? 0.4 : 0.55;
+        const bx = player.x - drift.dx * 0.32 + (Math.random() - 0.5) * 0.14;
+        const bz = player.z - drift.dz * 0.32 + (Math.random() - 0.5) * 0.14;
+        driftPuffs.push({ x: bx, y: player.ground + player.jumpY + 0.01, z: bz, life, max: life, s: 0.06 + Math.random() * 0.05, rot: Math.random() * 6.28 });
+        if (driftPuffs.length > 70) driftPuffs.shift();
+      }
+    } else {
+      driftPuffAcc = 0;
+    }
+  }
+  drift.wasMoving = moving;
+  syncDriftUI();
 
   // 垂直：地形 + 方块顶（缩小后的方块可以直接跳上去）
   const terrainG = groundAt(player.x, player.z);
@@ -6152,6 +6453,25 @@ function drawMesh(mesh, model, opts = {}) {
   gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 }
 
+// 电瓶车（含倾斜）的模型矩阵：+z 朝前 → 与玩家朝向一致
+function ebikeBase(x, y, z, heading, lean) {
+  // 车身整体前移 0.16：镜头在坐垫上方（骑手眼睛的位置），车头在前方约半个身高
+  let m = M4.multiply(M4.model(x, y, z, Math.PI - heading, 1), M4.translate(0, 0, 0.16));
+  if (lean) m = M4.multiply(m, M4.rotZ(-lean * 0.34));
+  return m;
+}
+// 坐在电瓶车上的骑手（联机好友看到的自己）
+function drawSeatedRider(base, meshes) {
+  const tb = M4.multiply(base, M4.translate(0, 0.048, -0.16));
+  drawMesh(meshes.torso, tb, {});
+  drawMesh(meshes.head, tb, {});
+  const arm = meshes.arm || armMesh;
+  for (const side of [-1, 1]) {
+    drawMesh(meshes.leg, M4.multiply(base, M4.multiply(M4.translate(side * 0.062, 0.298, -0.18), M4.rotX(-0.95))), {});
+    drawMesh(arm, M4.multiply(base, M4.multiply(M4.translate(side * 0.128, 0.44, -0.11), M4.rotX(0.05))), {});
+  }
+}
+
 function render(time) {
   const w = canvas.width;
   const h = canvas.height;
@@ -6183,8 +6503,13 @@ function render(time) {
     const cp = Math.cos(pPitch);
     const sp = Math.sin(pPitch);
     const dir = [Math.sin(pYaw) * cp, sp, -Math.cos(pYaw) * cp];
-    const proj = M4.perspective((settings.fov * Math.PI) / 180, aspect, 0.05, 120);
-    const view = M4.lookAt(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], [0, 1, 0]);
+    const roll = riding ? drift.lean * 0.075 : 0;
+    const fovNow = settings.fov + (riding ? drift.boostVis * 14 : 0);
+    const proj = M4.perspective((fovNow * Math.PI) / 180, aspect, 0.05, 120);
+    const up = roll
+      ? [Math.cos(player.yaw) * Math.sin(roll), Math.cos(roll), Math.sin(player.yaw) * Math.sin(roll)]
+      : [0, 1, 0];
+    const view = M4.lookAt(eye, [eye[0] + dir[0], eye[1] + dir[1], eye[2] + dir[2]], up);
     vp = M4.multiply(proj, view);
   } else {
     const tanHalfV = aspect >= 1 ? Math.tan((22 * Math.PI) / 180) : Math.tan((25 * Math.PI) / 180) / aspect;
@@ -6308,10 +6633,13 @@ function render(time) {
   // 睡莲
   drawMesh(lilyMesh, IDENTITY, {});
 
-  // 平衡车：骑上时出现在脚下（第一人称低头能看到车把，俯瞰能看到整辆车）
+  // 电瓶车：骑上时出现在脚下（第一人称低头能看到车把和车头，联机好友能看到整车）
   if (riding && !pcMc) {
     const rideBob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.008 : 0;
-    drawMesh(scooterMesh, M4.model(player.x, player.ground + player.jumpY + rideBob, player.z, Math.PI - player.yaw, 1), {});
+    const drifting = (drift.active || drift.boost > 0) && drift.hasDir;
+    const heading = drifting ? Math.atan2(drift.dx, -drift.dz) : player.yaw;
+    const bm = ebikeBase(player.x, player.ground + player.jumpY + rideBob, player.z, heading, drift.lean);
+    drawMesh(scooterMesh, bm, {});
   }
 
   // 小人：只在俯瞰视角画全身；第一人称不画腿（已按需求移除）。
@@ -6362,16 +6690,21 @@ function render(time) {
       pr.dyaw += d * k;
       const bob = pr.mv ? Math.abs(Math.sin(time * 6)) * 0.015 : 0;
       const gy = Math.max(groundAt(pr.dx, pr.dz), ghostTopUnder(pr.dx, pr.dz));
-      if (pr.sc) drawMesh(scooterMesh, M4.model(pr.dx, gy + pr.jy, pr.dz, Math.PI - pr.dyaw, 1), {});
-      const base = M4.model(pr.dx, gy + pr.jy + bob + (pr.sc ? SCOOTER_DECK : 0), pr.dz, Math.PI - pr.dyaw, 1);
-      const swing = pr.mv && !pr.sc ? Math.sin(time * 6) * 0.06 : 0;
-      for (const side of [-1, 1]) {
-        const s = side === 1 ? swing : -swing;
-        const m = M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(s)));
-        drawMesh(pr.mesh.leg, m, {});
+      if (pr.sc) {
+        const bm = ebikeBase(pr.dx, gy + pr.jy, pr.dz, pr.dyaw, 0);
+        drawMesh(scooterMesh, bm, {});
+        drawSeatedRider(bm, pr.mesh);
+      } else {
+        const base = M4.model(pr.dx, gy + pr.jy + bob, pr.dz, Math.PI - pr.dyaw, 1);
+        const swing = pr.mv ? Math.sin(time * 6) * 0.06 : 0;
+        for (const side of [-1, 1]) {
+          const s = side === 1 ? swing : -swing;
+          const m = M4.multiply(base, M4.multiply(M4.translate(side * 0.065, 0.25, 0), M4.rotX(s)));
+          drawMesh(pr.mesh.leg, m, {});
+        }
+        drawMesh(pr.mesh.torso, base, {});
+        drawMesh(pr.mesh.head, base, {});
       }
-      drawMesh(pr.mesh.torso, base, {});
-      drawMesh(pr.mesh.head, base, {});
     }
   }
 
@@ -6594,6 +6927,12 @@ function render(time) {
       const sc = 0.1 + f * 0.14;
       drawMesh(puffMesh, M4.model(px, py, pz, f * 2 + s.offset, sc), { alpha: 0.34 * (1 - f) });
     }
+
+    // 电瓶车漂移 / 冲刺时后轮扬起的尘土
+    for (const p of driftPuffs) {
+      const f = 1 - p.life / p.max;
+      drawMesh(puffMesh, M4.model(p.x, p.y + 0.02 + f * 0.18, p.z, p.rot + f * 1.6, p.s * (0.55 + f * 1.15)), { alpha: (1 - f) * 0.38 });
+    }
   }
 
   // 挖矿碎块
@@ -6710,6 +7049,10 @@ function advance(dt) {
 
   for (const c of clouds) c.angle += dt * c.speed;
   sat.angle += dt * sat.speed;
+  for (let i = driftPuffs.length - 1; i >= 0; i--) {
+    driftPuffs[i].life -= dt;
+    if (driftPuffs[i].life <= 0) driftPuffs.splice(i, 1);
+  }
   if (!pauseOpen) zombieTick(dt);
   // 安全屋提示：夜里走进小屋
   const inH = state.world === 'isle' && inHouse();
@@ -7456,7 +7799,8 @@ function renderBrowserApp(body) {
     + '<li>砍树掉 5 个木料，10 分钟后树会重新长出来。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
-    + '<li>顶栏 🛴 平衡车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
+    + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
+    + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
     + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
     + '</ul></div>';
 }
@@ -7840,8 +8184,8 @@ function applySave(s) {
     else if (r.id === 'hardpick') r.done = pickUpgraded;
   }
   craftRender();
-  // 平衡车不随存档保存，读档后下车
-  if (riding) { riding = false; updateScooterBtn(); }
+  // 电瓶车不随存档保存，读档后下车
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   // 位置
   if (s.player) {
     player.x = Number(s.player.x) || 0;
@@ -8117,7 +8461,7 @@ async function pauseSaveAndQuit() {
 const MENU_SPLASHES = [
   '由 134xie 打造！',
   '100% 方块！',
-  '试试顶栏的 🛴！',
+  '试试顶栏的 🛵！',
   '探索手账有 19 件事！',
   '我的世界在电脑里！',
   '联机大厅找好友！',
@@ -8290,6 +8634,17 @@ window.__isle = {
   toggleScooter,
   setRiding,
   get riding() { return riding; },
+  get drift() {
+    return {
+      active: drift.active, charge: drift.charge, full: drift.full, boost: drift.boost,
+      boostVis: drift.boostVis, dx: drift.dx, dz: drift.dz, held: driftHeld(),
+      lean: drift.lean, steer: drift.steer, puffs: driftPuffs.length,
+    };
+  },
+  setDriftHeld: (v) => { driftBtnHeld = !!v; if (driftBtn) driftBtn.classList.toggle('holding', driftBtnHeld); },
+  get driftConst() {
+    return { RIDE_SPEED_MULT, DRIFT_CHARGE_TIME, DRIFT_BOOST_TIME, DRIFT_BOOST_MULT, DRIFT_SPEED_MULT, SCOOTER_DECK };
+  },
   refreshTarget: () => { targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null; promptKeepUntil = 0; updatePrompt(); },
   sitOnStool,
   standUpFromStool,
