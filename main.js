@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.2';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.2';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.3';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.3';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2135,7 +2135,7 @@ const ACHIEVEMENTS = [
   { id: 'phone', icon: '📱', title: '打开奇线手机', desc: '点顶栏的 📱，里面也有微信、QQ 和我的世界' },
   { id: 'mc', icon: '🟩', title: '去我的世界看看', desc: '在主界面选「我的世界」，读取或新建存档' },
   { id: 'im', icon: '💬', title: '给联机好友发条消息', desc: '联机后，在微信 / QQ / 短信里给在线好友发消息' },
-  { id: 'night', icon: '🌙', title: '在夜晚的岛上走一走', desc: '点顶栏「夜晚」，或者在夜里出门看看（小心丧尸）' },
+  { id: 'night', icon: '🌙', title: '在夜晚的岛上走一走', desc: '在小屋睡到夜晚，再出门看看（小心丧尸）' },
   { id: 'zombie', icon: '🧟', title: '击退一只丧尸', desc: '夜里丧尸会出现，空手或拿武器把它打退' },
 ];
 
@@ -2198,6 +2198,7 @@ let journalOpen = false;
 // 主界面打开时：用俯瞰全景当背景（不改玩家当前视角模式）
 let menuPano = false;
 let menuPanoSaved = null;
+let pauseOpen = false; // 游戏内菜单（暂停）
 // 坐在凳子上 / 电脑里的我的世界
 let sitting = false;
 // 平衡车：顶栏 🛴 直接骑（不用制作），速度 ×3
@@ -2734,7 +2735,7 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   const tgt = e.target;
   if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
-  if (pcPageOpen || phoneOpen) return;
+  if (pcPageOpen || phoneOpen || pauseOpen) return;
   if (e.code === 'Space' && state.mode === 'first') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
@@ -5489,7 +5490,7 @@ setInterval(() => {
   atkCdUpdate();
   // 饱食度极缓慢下降（消耗速度降低 30 倍，约 2 小时从满到空）
   // 满格（≥99）时每 10 秒回一颗心（10 血）；被清空（0）时每分钟掉一颗心（10 血）作为代价
-  if (state.mode === 'first' && !sleepAnim) {
+  if (state.mode === 'first' && !sleepAnim && !pauseOpen) {
     const satietyBefore = Math.floor(satiety + 0.000001);
     satiety = Math.max(0, satiety - 0.05 / 75);
     // 每消耗 1 点饥饿值：肚子咕噜一声
@@ -5749,8 +5750,8 @@ function updatePlayer(dt) {
     player.moving = false;
     return;
   }
-  // 打开电脑页面 / 手机时，游戏角色站着不动
-  if (pcPageOpen || phoneOpen) {
+  // 打开电脑页面 / 手机 / 游戏菜单时，游戏角色站着不动
+  if (pcPageOpen || phoneOpen || pauseOpen) {
     player.moving = false;
     return;
   }
@@ -6447,7 +6448,7 @@ function advance(dt) {
 
   for (const c of clouds) c.angle += dt * c.speed;
   sat.angle += dt * sat.speed;
-  zombieTick(dt);
+  if (!pauseOpen) zombieTick(dt);
   // 安全屋提示：夜里走进小屋
   const inH = state.world === 'isle' && inHouse();
   if (inH && !wasInHouse) {
@@ -6791,6 +6792,7 @@ function syncSettingsUI() {
     fpsDeviceHintEl.hidden = !(ios && displayHzReady && displayHz <= 60);
   }
   updateFpsUI();
+  syncPauseUI();
 }
 
 function updateFpsUI() {
@@ -6916,6 +6918,53 @@ if (showFpsBtn) showFpsBtn.addEventListener('click', () => {
   settings.showFps = !settings.showFps;
   settingsChanged(true);
 });
+
+/* ---------- 游戏菜单（暂停）按钮事件 ---------- */
+{
+  const on = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', fn);
+  };
+  on('pauseCloseBtn', () => closePauseMenu());
+  on('pauseResumeBtn', () => closePauseMenu());
+  on('pauseQuitBtn', () => { pauseSaveAndQuit(); });
+  on('pauseMoreBtn', () => {
+    sfx('click');
+    if (settingsPanel) settingsPanel.hidden = false;
+    syncSettingsUI();
+    if (!displayHzReady) startDisplayHzProbe();
+  });
+  on('pauseSoundBtn', () => {
+    setMuted(!isMuted());
+    myStore.set('muted', isMuted());
+    renderSoundBtn();
+    syncPauseUI();
+    if (!isMuted()) { unlockAudio(); sfx('craft'); }
+  });
+  const q = document.getElementById('pauseQualityChips');
+  if (q) q.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pq]');
+    if (!b || settings.quality === b.dataset.pq) return;
+    settings.quality = b.dataset.pq;
+    resizePending = true;
+    try { resize(); } catch (err) { /* ignore */ }
+    sfx('click');
+    settingsChanged(true);
+  });
+  const f = document.getElementById('pauseFpsChips');
+  if (f) f.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pfps]');
+    if (!b) return;
+    settings.fps = Number(b.dataset.pfps);
+    fpsLastDraw = 0;
+    fpsCount = 0;
+    fpsTime = 0;
+    fpsLast = 0;
+    fpsValue = 0;
+    sfx('click');
+    settingsChanged(true);
+  });
+}
 
 /* ---------- 电脑桌面 / 手机 / 应用（我的世界、微信、QQ、短信、设置等） ---------- */
 const DEVICE_APPS = [
@@ -7408,6 +7457,7 @@ function bindDeviceUI() {
   }
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape') return;
+    if (pauseOpen) { closePauseMenu(); return; }
     if (pcPageOpen) {
       if (pcAppState.app) renderPcHome();
       else closeComputerPage();
@@ -7734,6 +7784,60 @@ async function renderSlots() {
   }).join('');
 }
 
+/* ---------- 游戏内菜单（暂停）：基础设置 + 退出游戏并保存 ---------- */
+function syncPauseUI() {
+  const sb = document.getElementById('pauseSoundBtn');
+  if (sb) sb.textContent = isMuted() ? '🔇 音效：关' : '🔊 音效：开';
+  const q = document.getElementById('pauseQualityChips');
+  if (q) for (const b of q.querySelectorAll('[data-pq]')) b.classList.toggle('on', b.dataset.pq === settings.quality);
+  const f = document.getElementById('pauseFpsChips');
+  if (f) for (const b of f.querySelectorAll('[data-pfps]')) b.classList.toggle('on', Number(b.dataset.pfps) === Number(settings.fps));
+}
+function openPauseMenu() {
+  if (pauseOpen || pcMc || pcPageOpen || phoneOpen) return;
+  if (menuEl && !menuEl.hidden) return; // 主界面已经开着
+  keys.clear();
+  try { stopAttackHold(); } catch (err) { /* ignore */ }
+  try { stopSwing(); } catch (err) { /* ignore */ }
+  pauseOpen = true;
+  const pp = document.getElementById('pausePanel');
+  if (pp) pp.hidden = false;
+  syncPauseUI();
+  hideHint();
+  sfx('click');
+}
+function closePauseMenu(quiet) {
+  if (!pauseOpen) return;
+  pauseOpen = false;
+  const pp = document.getElementById('pausePanel');
+  if (pp) pp.hidden = true;
+  keys.clear();
+  if (!quiet) sfx('click');
+}
+// 退出游戏并保存：存回当前存档槽（没有就找第一个空槽），然后回到主界面
+async function pauseSaveAndQuit() {
+  if (sitting) standUpFromStool(true);
+  closePauseMenu(true);
+  let saved = false;
+  try {
+    if (activeSlot === DEV_SLOT && devMode) {
+      await saveToSlot(DEV_SLOT, true);
+      saved = true;
+    } else if (activeSlot >= 0 && activeSlot < SLOT_COUNT) {
+      await saveToSlot(activeSlot, true);
+      saved = true;
+    } else if (state.world === 'isle') {
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        let s = null;
+        try { s = await myStore.get(slotKeyFor('isle', i)); } catch (err) { s = null; }
+        if (!s || typeof s !== 'object') { await saveToSlot(i, true); saved = true; break; }
+      }
+    }
+  } catch (err) { saved = false; }
+  openMenu();
+  toast(saved ? '已保存，回到主界面' : '没有空存档槽，进度没保存；请先在「开始游戏」里读取或删除一个存档');
+}
+
 const MENU_SPLASHES = [
   '由 134xie 打造！',
   '100% 方块！',
@@ -7831,7 +7935,7 @@ if (bindBtn) {
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setProfileName(nameInput.value); });
 }
 if (menuCloseBtn) menuCloseBtn.addEventListener('click', closeMenu);
-if (menuBtn) menuBtn.addEventListener('click', openMenu);
+if (menuBtn) menuBtn.addEventListener('click', openPauseMenu);
 if (slotListEl) {
   slotListEl.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
@@ -7932,6 +8036,10 @@ window.__isle = {
   saveProgress,
   get journalOpen() { return journalOpen; },
   get menuPano() { return menuPano; },
+  get pauseOpen() { return pauseOpen; },
+  openPauseMenu,
+  closePauseMenu,
+  pauseSaveAndQuit,
   get menuScreen() { const el = ['bmHome', 'bmPlay', 'bmProfile'].map((id) => document.getElementById(id)).find((n) => n && !n.hidden); return el ? el.id : null; },
   bmShowScreen,
   get progress() { return JSON.parse(JSON.stringify(progress)); },
