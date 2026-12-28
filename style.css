@@ -3316,3 +3316,43 @@ body.hud-hidden #landBtn2,
 body.hud-hidden #hurtFlash {
   display: none !important;
 }
+
+/* ---------- 全屏放大 / 缩小（v5.8） ---------- */
+body.fullscreen-mode .topbar,
+body.fullscreen-mode #orbitUI,
+body.fullscreen-mode #hint,
+body.fullscreen-mode #exitBtn,
+body.fullscreen-mode #landBtn2 {
+  display: none !important;
+}
+body.fullscreen-mode { overflow: hidden; }
+body.fullscreen-mode #app { height: 100dvh; }
+.shrink-btn {
+  position: absolute;
+  top: calc(10px + var(--s-top));
+  right: calc(10px + var(--s-right));
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(8, 12, 20, 0.62);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.shrink-btn[hidden] { display: none; }
+.shrink-btn:active { transform: scale(0.95); background: rgba(20, 28, 40, 0.78); }
+body.menu-open .shrink-btn,
+body.hud-hidden .shrink-btn { display: none !important; }
