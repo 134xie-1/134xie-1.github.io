@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.5';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.5';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.6';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.6';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -7961,6 +7961,26 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && (activeSlot >= 0 || activeSlot === DEV_SLOT)) saveToSlot(activeSlot, true);
 });
+
+// 任何弹窗（主界面/游戏菜单/设置/开发者/联机/背包/箱子/工作台/创造/手账）打开时，
+// 自动隐藏游戏内按钮（上岛/陀螺/时间/底部 4 按钮/摇杆/物品栏等），关闭后恢复。
+const HUD_HIDE_MODALS = ['menu', 'pausePanel', 'settingsPanel', 'devPanel', 'netPanel', 'bagPanel', 'chestPanel', 'craftPanel', 'creativePanel', 'journal'];
+function syncHudHidden() {
+  let open = false;
+  for (const id of HUD_HIDE_MODALS) {
+    const el = document.getElementById(id);
+    if (el && !el.hidden) { open = true; break; }
+  }
+  document.body.classList.toggle('hud-hidden', open);
+}
+{
+  const mo = new MutationObserver(syncHudHidden);
+  for (const id of HUD_HIDE_MODALS) {
+    const el = document.getElementById(id);
+    if (el) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  syncHudHidden();
+}
 
 window.__isle = {
   state,
