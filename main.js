@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=5.0';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.0';
+import { mqttConnect, ntfyConnect } from './net.js?v=5.1';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=5.1';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2195,6 +2195,9 @@ let fireOn = false;
 let flowerCount = 0;
 let sleepAnim = null;
 let journalOpen = false;
+// 主界面打开时：用俯瞰全景当背景（不改玩家当前视角模式）
+let menuPano = false;
+let menuPanoSaved = null;
 // 坐在凳子上 / 电脑里的我的世界
 let sitting = false;
 // 平衡车：顶栏 🛴 直接骑（不用制作），速度 ×3
@@ -4792,36 +4795,12 @@ function zombieTick(dt) {
   }
 }
 
-let menuWorld = 'isle'; // 主界面里选中的游戏（点存档「开始」后才真正进入）
-function renderGameCards() {
-  const a = document.getElementById('gameIsleBtn');
-  const b = document.getElementById('gameMcBtn');
-  if (a) a.classList.toggle('on', menuWorld === 'isle');
-  if (b) b.classList.toggle('on', menuWorld === 'mc');
-}
-const MENU_TEXTS = {
-  isle: {
-    title: '🏝️ 浮空岛',
-    sub: '3D 小岛漫游 · 采花挖矿 · 工作台合成 · 联机对战',
-    saveLabel: '浮空岛存档（3 个槽位）',
-  },
-  mc: {
-    title: '⛏ 我的世界',
-    sub: '方块世界 · 挖矿 · 建造 · 丛林 / 沼泽 / 雪地',
-    saveLabel: '我的世界存档（3 个槽位）',
-  },
-};
-function renderMenuTexts() {
-  const x = MENU_TEXTS[menuWorld === 'mc' ? 'mc' : 'isle'];
-  const tEl = document.querySelector('.menu-title');
-  if (tEl) tEl.textContent = x.title;
-  const sEl = document.querySelector('.menu-sub');
-  if (sEl) sEl.textContent = x.sub;
-  const lEl = document.getElementById('saveLabel');
-  if (lEl) lEl.textContent = x.saveLabel;
-}
-function selectGame(w) {
-  menuWorld = w === 'mc' ? 'mc' : 'isle';
+// 主界面（v5.1 基岩版风格）只管理浮空岛存档；我的世界从小屋电脑 / 手机里进入
+let menuWorld = 'isle';
+function renderGameCards() { /* 基岩版主界面：不再显示游戏切换卡片 */ }
+function renderMenuTexts() { /* 主界面文字固定为浮空岛 */ }
+function selectGame() {
+  menuWorld = 'isle';
   renderGameCards();
   renderMenuTexts();
   renderSlots();
@@ -5713,16 +5692,16 @@ async function boot() {
   applyProgress();
   try { await loadProfile(); } catch (err) { /* 绑定读不到也能玩 */ }
   try { if (await myStore.get('muted')) setMuted(true); } catch (err) { /* ignore */ }
-  try { if ((await myStore.get('world')) === 'mc') setWorld('mc', true); } catch (err) { /* ignore */ }
+  try { await myStore.set('world', 'isle'); } catch (err) { /* ignore */ }
   try {
     if (await myStore.get('devMode')) {
       const ds = await myStore.get(DEV_SAVE_KEY);
       if (ds && typeof ds === 'object') {
-        const dw = ds.world === 'mc' ? 'mc' : 'isle';
+        const dw = 'isle';
         const dr = ds.devRet && typeof ds.devRet === 'object' ? ds.devRet : null;
         devReturn = {
           slot: dr && Number.isInteger(dr.slot) ? dr.slot : -1,
-          world: dr && dr.world === 'mc' ? 'mc' : (dr && dr.world === 'isle' ? 'isle' : dw),
+          world: 'isle',
           snapshot: null,
         };
         setWorld(dw, true);
@@ -5916,7 +5895,7 @@ function render(time) {
   const h = canvas.height;
   if (!w || !h) return;
 
-  const fp = state.mode === 'first';
+  const fp = state.mode === 'first' && !menuPano;
   const aspect = w / h;
   const q = qualityPreset();
 
@@ -6456,8 +6435,8 @@ function advance(dt) {
 
   updatePrompt();
 
-  if (state.mode === 'orbit') {
-    if (autoOrbit && pointers.size === 0 && !journalOpen) camTarget.az += dt * 0.14;
+  if (state.mode === 'orbit' || menuPano) {
+    if (autoOrbit && pointers.size === 0 && !journalOpen) camTarget.az += dt * (menuPano ? 0.085 : 0.14);
     const ck = 1 - Math.exp(-dt * 12);
     cam.az += (camTarget.az - cam.az) * ck;
     cam.el += (camTarget.el - cam.el) * ck;
@@ -6561,12 +6540,20 @@ if (soundBtn) {
     if (!isMuted()) { unlockAudio(); sfx('craft'); }
   });
 }
+/* ---------- 基岩版风格主界面：按钮跳转 ---------- */
 {
-  const gi = document.getElementById('gameIsleBtn');
-  const gm = document.getElementById('gameMcBtn');
-  // 点游戏卡片只切换选中（仅高亮），不进入游戏；要进游戏去点下面存档的「开始」
-  if (gi) gi.addEventListener('click', () => selectGame('isle'));
-  if (gm) gm.addEventListener('click', () => selectGame('mc'));
+  const on = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', fn);
+  };
+  on('menuPlayBtn', () => { sfx('click'); bmShowScreen('play'); });
+  on('playBackBtn', () => { sfx('click'); bmShowScreen('home'); });
+  on('profileBackBtn', () => { sfx('click'); bmShowScreen('home'); });
+  on('menuProfileBtn', () => { sfx('click'); bmShowScreen('profile'); });
+  on('menuProfileBtn2', () => { sfx('click'); bmShowScreen('profile'); });
+  on('playCloseBtn', () => closeMenu());
+  on('menuNetBtn', () => { sfx('click'); openNetPanel(); });
+  on('menuJournalBtn', () => { sfx('click'); openJournal(); });
 }
 
 /* ---------- 开发者模式（主界面音效旁进入，密码验证） ---------- */
@@ -6625,14 +6612,15 @@ function freshSaveData(world) {
     player: { x: 0, z: 0, yaw: 0, pitch: world === 'mc' ? 0.04 : 0 },
     broken: [],
     placed: [],
-    ...(world === 'mc' ? { mcBroken: [], mcPlaced: [] } : {}),
+    mcBroken: [],
+    mcPlaced: [],
   };
 }
 
 // 验证密码通过后：单独开一个新的开发者存档并进入（正式存档完全不动）
 async function beginDevSave() {
   devReturn = { slot: activeSlot >= 0 ? activeSlot : -1, world: state.world, snapshot: collectSave() };
-  const w = menuWorld === 'mc' ? 'mc' : 'isle';
+  const w = 'isle';
   setWorld(w, true);
   activeSlot = -1;
   applySave(freshSaveData(w));
@@ -6668,7 +6656,7 @@ async function closeDevMode() {
   try { await myStore.remove(DEV_SAVE_KEY); } catch (err) { /* ignore */ }
   renderDevUI();
   if (!wasDev) return;
-  const rw = ret && ret.world === 'mc' ? 'mc' : 'isle';
+  const rw = 'isle';
   setWorld(rw, true);
   let s = null;
   if (ret && ret.slot >= 0) {
@@ -7111,7 +7099,7 @@ function renderMcApp(platform, body) {
     + (inMc
       ? '<div class="mc-tip">你已经在我的世界里了</div>'
       : '<button class="mc-play-btn" type="button" data-action="enter-mc" data-platform="' + platform + '">▶ 点击进入我的世界</button>'
-        + '<div class="mc-tip">进入后全屏放大 · 顶部有「退出」可回到浮空岛</div>')
+        + '<div class="mc-tip">进入后全屏放大 · 顶部「退出」回到浮空岛（坐回凳子）<br>世界里的改动会保存在当前的浮空岛存档里</div>')
     + '</div>';
 }
 
@@ -7658,17 +7646,20 @@ async function loadSlot(i) {
 async function startNewGameInSlot(i) {
   if (i < 0 || i >= SLOT_COUNT) return;
   const wasDev = devMode;
+  const prevSlot = activeSlot;
+  const prevWorld = state.world;
+  // 先把正在玩的进度存回它自己的槽，再开新世界（不丢当前进度）
+  if (!wasDev && prevSlot >= 0 && prevSlot < SLOT_COUNT && prevWorld === 'isle') {
+    try { await saveToSlot(prevSlot, true); } catch (err) { /* ignore */ }
+  }
   if (wasDev) await dropDevSave();
-  const targetWorld = menuWorld === 'mc' ? 'mc' : 'isle';
-  const switched = targetWorld !== state.world;
-  setWorld(targetWorld, true);
-  // 新游戏用全新的初始数据：不继承另一个世界的物品/花朵/饱食度，也不继承开发者存档的东西
-  if (wasDev || switched) applySave(freshSaveData(targetWorld));
+  if (state.world !== 'isle') setWorld('isle', true);
+  applySave(freshSaveData('isle'));
   activeSlot = i;
   await saveToSlot(i, true);
   activeSlot = i;
   closeMenu();
-  toast('已开始新的' + (menuWorld === 'mc' ? '我的世界' : '浮空岛') + '存档 ' + (i + 1));
+  toast('已创建新的浮空岛世界 · 已保存到存档 ' + (i + 1));
 }
 
 async function deleteSlot(i) {
@@ -7698,25 +7689,32 @@ function renderProfileUI() {
     ? '已绑定玩家「' + profile.name + '」· 联机时好友会看到这个名字'
     : '未绑定 · 绑定后好友会看到你的昵称（ID ' + String(profile.id).slice(0, 6) + '…）';
   bindInfo.classList.toggle('bound', !!profile.name);
+  const nameTag = document.getElementById('menuPlayerName');
+  if (nameTag) nameTag.textContent = profile.name || '未绑定';
 }
 
 let slotsRenderSeq = 0;
 async function renderSlots() {
   if (!slotListEl) return;
   const seq = ++slotsRenderSeq;
-  const sameWorld = menuWorld === state.world && !devMode;
+  const sameWorld = menuWorld === 'isle' && state.world === 'isle' && !devMode;
   const saves = [];
-  for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKeyFor(menuWorld, i)));
+  for (let i = 0; i < SLOT_COUNT; i++) saves.push(await myStore.get(slotKeyFor('isle', i)));
   if (seq !== slotsRenderSeq) return; // 有过更新的一次渲染，丢掉旧结果
+  const countEl = document.getElementById('playSlotCount');
+  if (countEl) {
+    const used = saves.filter((s) => s && typeof s === 'object').length;
+    countEl.textContent = '世界 ' + used + ' / ' + SLOT_COUNT;
+  }
   slotListEl.innerHTML = saves.map((s, i) => {
-    const head = '<div class="slot-head"><b>存档 ' + (i + 1) + '</b>' + (i === activeSlot && sameWorld ? '<span class="slot-tag">当前</span>' : '') + '</div>';
     if (!s || typeof s !== 'object') {
-      const btn = sameWorld
-        ? '<button class="slot-btn primary" data-act="save" data-slot="' + i + '" type="button">保存当前</button>'
-        : '<button class="slot-btn primary" data-act="new" data-slot="' + i + '" type="button">开始新游戏</button>';
-      return '<div class="slot-row empty">' + head
-        + '<div class="slot-info">空存档' + (sameWorld ? ' · 开始一局后可保存到这里' : ' · 点「开始新游戏」进入') + '</div>'
-        + '<div class="slot-btns">' + btn + '</div></div>';
+      const btn = '<button class="slot-btn primary" data-act="new" data-slot="' + i + '" type="button">＋ 创建新世界</button>'
+        + (sameWorld ? '<button class="slot-btn" data-act="save" data-slot="' + i + '" type="button">保存当前</button>' : '');
+      return '<div class="slot-row bm-world-card empty">'
+        + '<div class="bm-thumb empty" aria-hidden="true"><span>＋</span></div>'
+        + '<div class="bm-world-info"><div class="slot-head"><b>存档 ' + (i + 1) + ' · 空的世界</b></div>'
+        + '<div class="slot-info">点「创建新世界」开始一段新的浮空岛旅程' + (sameWorld ? ' · 也可以把当前进度存到这里' : '') + '</div>'
+        + '<div class="slot-btns">' + btn + '</div></div></div>';
     }
     const d = new Date(s.ts || Date.now());
     const dateStr = (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -7724,30 +7722,97 @@ async function renderSlots() {
     const stamps = (s.swordCrafted ? ' 🗡' : '') + (s.pickUpgraded ? ' ⛏+' : '');
     const info = (s.name || '岛民') + ' · 🌼' + (s.flowerCount || 0) + ' · ⛏' + (iv.stone || 0) + ' 🪵' + (iv.wood || 0) + ' ✨' + (iv.ore || 0) + stamps
       + '<span class="slot-date">' + dateStr + '</span>';
-    return '<div class="slot-row">' + head
+    return '<div class="slot-row bm-world-card">'
+      + '<div class="bm-thumb isle" aria-hidden="true"><span>🏝️</span></div>'
+      + '<div class="bm-world-info"><div class="slot-head"><b>存档 ' + (i + 1) + ' · 浮空岛</b>' + (i === activeSlot && sameWorld ? '<span class="slot-tag">当前</span>' : '') + '</div>'
       + '<div class="slot-info">' + info + '</div>'
       + '<div class="slot-btns">'
-      + '<button class="slot-btn primary" data-act="load" data-slot="' + i + '" type="button">开始</button>'
+      + '<button class="slot-btn primary" data-act="load" data-slot="' + i + '" type="button">▶ 开始</button>'
       + (sameWorld ? '<button class="slot-btn" data-act="save" data-slot="' + i + '" type="button">存到这里</button>' : '')
       + '<button class="slot-btn danger" data-act="del" data-slot="' + i + '" type="button">删除</button>'
-      + '</div></div>';
+      + '</div></div></div>';
   }).join('');
+}
+
+const MENU_SPLASHES = [
+  '由 134xie 打造！',
+  '100% 方块！',
+  '试试顶栏的 🛴！',
+  '探索手账有 19 件事！',
+  '我的世界在电脑里！',
+  '联机大厅找好友！',
+  '小心夜里的丧尸！',
+  '基岩版风格！',
+  '3 个存档槽等你来！',
+  '采花 · 挖矿 · 砍树！',
+];
+
+function bmShowScreen(name) {
+  const screens = [['home', 'bmHome'], ['play', 'bmPlay'], ['profile', 'bmProfile']];
+  for (const [key, id] of screens) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = key !== name;
+  }
+  for (const el of menuEl ? menuEl.querySelectorAll('.bm-screen') : []) {
+    if (el) el.scrollTop = 0;
+  }
+  if (name === 'play') renderSlots();
+  if (name === 'profile') renderProfileUI();
+}
+
+function newMenuSplash() {
+  const el = document.getElementById('menuSplash');
+  if (!el) return;
+  el.textContent = MENU_SPLASHES[Math.floor(Math.random() * MENU_SPLASHES.length)];
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+// 打开主界面时，用旋转的俯瞰全景当背景（不改变玩家原本的第一/俯瞰模式）
+function startMenuPano() {
+  if (menuPano) return;
+  menuPano = true;
+  menuPanoSaved = { az: cam.az, el: cam.el, dist: cam.dist, taz: camTarget.az, tel: camTarget.el, tdist: camTarget.dist, auto: autoOrbit };
+  const isMc = state.world === 'mc';
+  const baseDist = DEFAULT_CAM && DEFAULT_CAM.dist ? DEFAULT_CAM.dist : 48;
+  cam.az = camTarget.az = isMc ? 0.7 : 0.32;
+  cam.el = camTarget.el = isMc ? 0.5 : 0.26;
+  cam.dist = camTarget.dist = isMc ? 8 : Math.min(66, baseDist * 0.96);
+  autoOrbit = true;
+  if (autoBtn) autoBtn.setAttribute('aria-pressed', 'true');
+}
+function stopMenuPano() {
+  if (!menuPano) return;
+  menuPano = false;
+  const s = menuPanoSaved;
+  menuPanoSaved = null;
+  if (!s) return;
+  cam.az = s.az; cam.el = s.el; cam.dist = s.dist;
+  camTarget.az = s.taz; camTarget.el = s.tel; camTarget.dist = s.tdist;
+  autoOrbit = s.auto;
+  if (autoBtn) autoBtn.setAttribute('aria-pressed', String(autoOrbit));
 }
 
 function openMenu() {
   if (pcMc || phoneOpen) return;
   if (sitting) standUpFromStool(true);
-  menuWorld = state.world;
+  menuWorld = 'isle';
   renderDevUI();
   renderGameCards();
   renderMenuTexts();
   renderProfileUI();
   renderSlots();
+  bmShowScreen('home');
+  newMenuSplash();
+  startMenuPano();
   menuEl.hidden = false;
   hideHint();
 }
 function closeMenu() {
   menuEl.hidden = true;
+  stopMenuPano();
+  bmShowScreen('home');
 }
 
 async function loadProfile() {
@@ -7867,6 +7932,9 @@ window.__isle = {
   applyProgress,
   saveProgress,
   get journalOpen() { return journalOpen; },
+  get menuPano() { return menuPano; },
+  get menuScreen() { const el = ['bmHome', 'bmPlay', 'bmProfile'].map((id) => document.getElementById(id)).find((n) => n && !n.hidden); return el ? el.id : null; },
+  bmShowScreen,
   get progress() { return JSON.parse(JSON.stringify(progress)); },
   get doors() { return { open: doorState.open, target: doorState.target }; },
   get lampOn() { return lampOn; },
