@@ -2992,3 +2992,301 @@ body.landscape .slot-row.bm-world-card .slot-btn { height: 32px; font-size: 11.5
 body.landscape .bm-play-foot { padding: 3px 0 0; }
 body.landscape .bm-btn-slim { min-height: 38px; font-size: 14px; }
 body.landscape .bm-card { padding: 10px; margin-bottom: 8px; }
+
+/* ---------- 游戏内菜单（暂停）：基础设置 + 退出游戏并保存（v5.3） ---------- */
+#pausePanel {
+  z-index: 29;
+  background: rgba(4, 7, 14, 0.58);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  padding: 14px;
+}
+.pause-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  padding: 18px 16px 16px;
+  border-radius: 8px;
+  border: 2px solid #0b0b0b;
+  background: linear-gradient(180deg, rgba(60, 60, 60, 0.96), rgba(33, 33, 33, 0.97));
+  color: #fff;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.14), inset -2px -2px 0 rgba(0, 0, 0, 0.42), 0 16px 44px rgba(0, 0, 0, 0.6);
+}
+.pause-card .net-close { top: 10px; right: 10px; }
+.pause-title {
+  text-align: center;
+  font-family: "Arial Black", "PingFang SC", "Heiti SC", sans-serif;
+  font-weight: 900;
+  font-size: 23px;
+  letter-spacing: 2px;
+  text-shadow: 2px 2px 0 #000, 0 4px 8px rgba(0, 0, 0, 0.5);
+}
+.pause-sub { margin-top: -6px; text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.68); text-shadow: 1px 1px 0 #000; }
+.pause-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.26);
+}
+.pause-label { font-size: 12.5px; font-weight: 800; letter-spacing: 1px; color: rgba(255, 255, 255, 0.84); text-shadow: 1px 1px 0 #000; }
+.pause-sound-btn {
+  align-self: flex-start;
+  height: 40px;
+  border-radius: 5px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #878787, #5d5d5d);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.28), 0 3px 0 #171717;
+  font-weight: 800;
+  text-shadow: 1.5px 1.5px 0 rgba(0, 0, 0, 0.6);
+}
+.pause-block .set-chip {
+  height: 38px;
+  border-radius: 4px;
+  border: 2px solid #0c0c0c;
+  background: linear-gradient(180deg, #7f7f7f, #565656);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.24), inset -1.5px -1.5px 0 rgba(0, 0, 0, 0.3), 0 3px 0 #171717;
+  font-weight: 800;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+}
+.pause-block .set-chip.on {
+  border-color: #0e2b08;
+  background: linear-gradient(180deg, #a7e180 0%, #75c050 48%, #5fac3e 52%, #46882d 100%);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.4), 0 3px 0 #1a4a12;
+}
+.pause-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.pause-actions .bm-btn { min-height: 50px; font-size: 18px; }
+.pause-actions .bm-btn-slim { width: 100%; min-height: 42px; font-size: 14px; }
+.pause-quit-btn {
+  border-color: #2c0d0c;
+  background: linear-gradient(180deg, #cf6f66 0%, #a44c45 48%, #8a3c36 52%, #712e29 100%);
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.32), inset -2px -2px 0 rgba(0, 0, 0, 0.32), 0 4px 0 #3d1412, 0 9px 14px rgba(0, 0, 0, 0.35);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .pause-card { gap: 7px; padding: 12px 12px 10px; }
+  .pause-title { font-size: 18px; }
+  .pause-sub { font-size: 11px; }
+  .pause-block { padding: 6px 8px 7px; gap: 5px; }
+  .pause-label { font-size: 11.5px; }
+  .pause-sound-btn { height: 34px; }
+  .pause-block .set-chip { height: 32px; font-size: 11.5px; }
+  .pause-actions { gap: 6px; }
+  .pause-actions .bm-btn { min-height: 40px; font-size: 15px; }
+  .pause-actions .bm-btn-slim { min-height: 34px; font-size: 12.5px; }
+}
+body.landscape .pause-card { gap: 7px; padding: 12px 12px 10px; }
+body.landscape .pause-title { font-size: 18px; }
+body.landscape .pause-sub { font-size: 11px; }
+body.landscape .pause-block { padding: 6px 8px 7px; gap: 5px; }
+body.landscape .pause-label { font-size: 11.5px; }
+body.landscape .pause-sound-btn { height: 34px; }
+body.landscape .pause-block .set-chip { height: 32px; font-size: 11.5px; }
+body.landscape .pause-actions { gap: 6px; }
+body.landscape .pause-actions .bm-btn { min-height: 40px; font-size: 15px; }
+body.landscape .pause-actions .bm-btn-slim { min-height: 34px; font-size: 12.5px; }
+
+/* 顶栏的「清晨/白昼/黄昏/夜晚」只在开发者模式显示（普通模式靠睡觉推进时间） */
+.topbar .times { display: none; }
+body.dev-mode .topbar .times { display: grid; }
+.topbar .top-right { margin-left: auto; }
+
+/* ============================================================
+   极简风格（v5.3）：加载界面 + 设置 / 开发者 / 联机 / 背包 / 箱子 / 合成 / 手账 / 游戏菜单
+   统一成纯色深底、细边框、小圆角、无毛玻璃、无渐变阴影的扁平风格。
+   ============================================================ */
+/* 加载界面 */
+.splash.splash-min { gap: 0; background: #0c0e12; }
+.splash.splash-min::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.045), transparent 58%); pointer-events: none; }
+.splash-min-title {
+  position: relative;
+  font-family: "Arial Black", "PingFang SC", "Heiti SC", sans-serif;
+  font-weight: 900;
+  font-size: clamp(38px, 11vw, 56px);
+  line-height: 1;
+  letter-spacing: 10px;
+  padding-left: 10px;
+  color: #f2f2f2;
+  text-shadow: 0 3px 0 #33363d, 0 5px 0 #101114;
+  animation: splashIn 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.splash-min-sub { position: relative; margin-top: 14px; font-size: 10.5px; font-weight: 600; letter-spacing: 6px; color: rgba(255, 255, 255, 0.36); animation: splashIn 0.6s ease 0.12s both; }
+.splash.splash-min .splash-load { position: relative; width: 148px; height: 2px; margin-top: 34px; padding: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.13); box-shadow: none; animation: none; }
+.splash.splash-min .splash-load i { display: block; height: 100%; width: 100%; border-radius: 2px; background: #8fd65a; transform-origin: 0 50%; animation: splashMinBar 1.45s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+@keyframes splashMinBar { from { transform: scaleX(0.02); } to { transform: scaleX(1); } }
+.splash-min-meta { position: absolute; left: 0; right: 0; bottom: calc(20px + var(--s-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 22px; box-sizing: border-box; }
+.splash-min-meta .splash-author { margin: 0; font-size: 11.5px; letter-spacing: 1px; color: rgba(255, 255, 255, 0.48); animation: none; }
+.splash-min-meta .splash-version { margin: 0; font-size: 11.5px; letter-spacing: 1px; color: rgba(255, 255, 255, 0.36); text-align: right; }
+
+/* 弹出面板：极简底 */
+.net-panel { background: rgba(5, 7, 11, 0.62); -webkit-backdrop-filter: none; backdrop-filter: none; padding: 16px; }
+.net-panel .net-card,
+.net-panel .pause-card {
+  width: min(420px, 100%);
+  max-height: 100%;
+  gap: 12px;
+  padding: 18px 16px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #14161a;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  color: #f1f2f4;
+}
+#journal .sheet-card { border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.10); background: #14161a; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5); padding: 18px 16px 16px; }
+#journal .sheet-backdrop { background: rgba(5, 7, 11, 0.62); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.net-panel .net-title { padding-right: 38px; font-size: 17px; font-weight: 700; letter-spacing: 0.2px; color: #f4f5f7; text-shadow: none; }
+.net-panel .net-close,
+#journal .sheet-close { top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.72); box-shadow: none; }
+.net-panel .net-close:active,
+#journal .sheet-close:active { background: rgba(255, 255, 255, 0.12); }
+.net-panel .net-tip,
+.net-panel .menu-hint { color: rgba(255, 255, 255, 0.46); font-size: 12px; line-height: 1.55; }
+.net-panel .menu-hint.bound { color: #9adf86; }
+.net-panel .net-status { font-size: 12.5px; color: rgba(255, 255, 255, 0.56); }
+.net-panel .net-room { font-size: 13px; color: rgba(255, 255, 255, 0.62); }
+.net-panel .net-room b { color: #f4f5f7; letter-spacing: 2px; }
+.net-panel .net-players { font-size: 12px; color: rgba(255, 255, 255, 0.5); line-height: 1.55; }
+.net-panel .net-input,
+.net-panel .menu-input {
+  min-height: 42px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0d0f12;
+  color: #f1f2f4;
+  font-size: 14.5px;
+  box-shadow: none;
+  letter-spacing: 0;
+}
+.net-panel .net-input:focus,
+.net-panel .menu-input:focus { outline: none; border-color: rgba(255, 255, 255, 0.34); }
+.net-panel .net-input::placeholder,
+.net-panel .menu-input::placeholder { color: rgba(255, 255, 255, 0.3); }
+
+/* 极简按钮 */
+.net-panel .tool,
+.net-panel .menu-btn,
+.net-panel .slot-btn,
+.net-panel .bm-btn,
+.net-panel .pause-sound-btn {
+  min-height: 42px;
+  height: auto;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f2f4;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  text-shadow: none;
+  box-shadow: none;
+  transform: none;
+}
+.net-panel .tool:active,
+.net-panel .menu-btn:active,
+.net-panel .slot-btn:active,
+.net-panel .bm-btn:active,
+.net-panel .pause-sound-btn:active { transform: none; filter: none; box-shadow: none; background: rgba(255, 255, 255, 0.13); }
+.net-panel .menu-btn.primary,
+.net-panel .slot-btn.primary { background: #f0f1f3; border-color: #f0f1f3; color: #121316; }
+.net-panel .slot-btn.danger { background: transparent; border-color: rgba(255, 120, 110, 0.32); color: #ff8c82; }
+.net-panel .bm-btn-play,
+#pausePanel .pause-actions .bm-btn:first-child { background: #f0f1f3; border-color: #f0f1f3; color: #121316; }
+.net-panel .bm-btn-play:active { background: #ffffff; }
+.net-panel .pause-quit-btn,
+#pausePanel .pause-quit-btn { background: transparent; border-color: rgba(255, 120, 110, 0.4); color: #ff8c82; box-shadow: none; }
+.net-panel .pause-quit-btn:active { background: rgba(255, 120, 110, 0.12); }
+.net-panel .net-actions .tool { min-height: 42px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); font-weight: 600; }
+
+/* 极简设置芯片 */
+.net-panel .set-chip,
+.pause-block .set-chip {
+  flex: 1 1 0;
+  min-width: 52px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-shadow: none;
+  box-shadow: none;
+}
+.net-panel .set-chip.on,
+.pause-block .set-chip.on { background: #f0f1f3; border-color: #f0f1f3; color: #121316; box-shadow: none; }
+.net-panel .set-chip:active,
+.pause-block .set-chip:active { transform: none; }
+.net-panel .set-label { font-size: 12.5px; font-weight: 600; letter-spacing: 0.2px; color: rgba(255, 255, 255, 0.6); }
+.net-panel .set-val { color: rgba(255, 255, 255, 0.82); font-weight: 600; }
+.net-panel .set-range { accent-color: #e9eaec; }
+.net-panel .set-block + .set-block { margin-top: 2px; }
+
+/* 极简游戏菜单 */
+#pausePanel .pause-card { gap: 10px; }
+#pausePanel .pause-title { text-align: left; font-family: inherit; font-size: 18px; font-weight: 700; letter-spacing: 0.3px; text-shadow: none; }
+#pausePanel .pause-sub { margin-top: -6px; text-align: left; font-size: 12px; color: rgba(255, 255, 255, 0.46); text-shadow: none; }
+#pausePanel .pause-block { padding: 10px 12px; gap: 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06); background: #0f1114; }
+#pausePanel .pause-label { font-size: 12px; font-weight: 600; letter-spacing: 0.3px; color: rgba(255, 255, 255, 0.56); text-shadow: none; }
+#pausePanel .pause-sound-btn { height: 36px; min-height: 36px; padding: 0 12px; font-size: 13px; }
+#pausePanel .pause-actions { gap: 8px; }
+#pausePanel .pause-actions .bm-btn { width: 100%; min-height: 46px; font-size: 15.5px; }
+#pausePanel .pause-actions .bm-btn-slim { min-height: 40px; font-size: 13.5px; }
+
+/* 极简背包 / 箱子 / 工作台 */
+.net-panel .bag-row { gap: 10px; }
+.net-panel .bag-cell { border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.07); background: rgba(255, 255, 255, 0.035); }
+.net-panel .bag-cell.has { background: rgba(255, 255, 255, 0.07); }
+.net-panel .bag-trash { border-radius: 8px; border: 1px dashed rgba(255, 120, 110, 0.32); background: rgba(255, 120, 110, 0.05); }
+.net-panel .bag-sub { font-size: 12px; font-weight: 600; letter-spacing: 0.2px; color: rgba(255, 255, 255, 0.5); }
+.net-panel .craft-item,
+.net-panel .bag-craft-item { border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.07); background: #0f1114; box-shadow: none; }
+.net-panel .craft-item.off { opacity: 0.42; }
+.net-panel .craft-body b { font-weight: 600; }
+.net-panel .craft-body i { color: rgba(255, 255, 255, 0.46); }
+.net-panel .craft-body small { color: rgba(255, 255, 255, 0.62); }
+.net-panel .scroll-btn { border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); box-shadow: none; }
+.net-panel .set-row .menu-btn { min-width: 84px; }
+
+/* 极简探索手账 */
+#journal .sheet-kicker { color: rgba(255, 255, 255, 0.38); letter-spacing: 2px; }
+#journal .sheet-head { margin-bottom: 12px; }
+#journal .sheet-head h2 { font-size: 20px; font-weight: 700; letter-spacing: 0.3px; }
+#journal .stat { padding: 12px; border-radius: 8px; background: #0f1114; border: 1px solid rgba(255, 255, 255, 0.06); }
+#journal .stat-num { font-size: 22px; font-weight: 700; color: #f1f2f4; }
+#journal .stat-label { color: rgba(255, 255, 255, 0.5); }
+#journal .journal-progress-label { color: rgba(255, 255, 255, 0.5); }
+#journal .journal-progress-label b { color: #f1f2f4; }
+#journal .journal-progress { height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); }
+#journal .journal-progress i { background: #8fd65a; }
+#journal .journal-list { gap: 6px; }
+#journal .journal-item { padding: 10px 12px; border-radius: 8px; background: #0f1114; border: 1px solid rgba(255, 255, 255, 0.05); }
+#journal .journal-item.done { background: rgba(143, 214, 90, 0.08); border-color: rgba(143, 214, 90, 0.22); }
+#journal .journal-icon { border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+#journal .journal-item.done .journal-icon { background: rgba(143, 214, 90, 0.14); }
+#journal .reset-link { color: #ff8c82; }
+#journal .journal-check { color: #8fd65a; }
+
+/* 窄屏 / 横屏下极简面板保持紧凑 */
+@media (orientation: landscape) and (max-height: 520px) {
+  .net-panel .net-card, .net-panel .pause-card { padding: 12px 12px 10px; gap: 8px; }
+  #pausePanel .pause-block { padding: 7px 9px; gap: 6px; }
+  #pausePanel .pause-actions .bm-btn { min-height: 40px; font-size: 14px; }
+  #pausePanel .pause-actions .bm-btn-slim { min-height: 34px; font-size: 12.5px; }
+}
+body.landscape .net-panel .net-card, body.landscape .net-panel .pause-card { padding: 12px 12px 10px; gap: 8px; }
+body.landscape #pausePanel .pause-block { padding: 7px 9px; gap: 6px; }
+body.landscape #pausePanel .pause-actions .bm-btn { min-height: 40px; font-size: 14px; }
+body.landscape #pausePanel .pause-actions .bm-btn-slim { min-height: 34px; font-size: 12.5px; }
