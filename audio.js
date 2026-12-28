@@ -127,6 +127,10 @@ export function sfx(name) {
     case 'driftStart': noise({ dur: 0.2, gain: 0.13, filterFreq: 950, filterType: 'bandpass', q: 1.1, sweepTo: 360 }); tone({ freq: 240, freq2: 150, type: 'triangle', dur: 0.16, gain: 0.06 }); break;
     case 'driftFull': tone({ freq: 880, dur: 0.08, gain: 0.1 }); tone({ freq: 1320, dur: 0.15, gain: 0.12, delay: 0.07 }); break;
     case 'boost': noise({ dur: 0.5, gain: 0.2, filterFreq: 460, filterType: 'bandpass', q: 0.9, sweepTo: 2400 }); tone({ freq: 170, freq2: 640, type: 'sawtooth', dur: 0.42, gain: 0.08 }); break;
+    case 'quest': tone({ freq: 523, dur: 0.1, gain: 0.11 }); tone({ freq: 659, dur: 0.12, gain: 0.11, delay: 0.08 }); tone({ freq: 784, dur: 0.16, gain: 0.13, delay: 0.17 }); tone({ freq: 1047, dur: 0.22, gain: 0.12, delay: 0.27 }); break;
+    case 'core': tone({ freq: 880, dur: 0.1, gain: 0.1 }); tone({ freq: 1175, dur: 0.12, gain: 0.1, delay: 0.07 }); tone({ freq: 1568, dur: 0.24, gain: 0.12, delay: 0.14 }); noise({ dur: 0.22, gain: 0.06, filterFreq: 3200, filterType: 'bandpass', q: 1.2, sweepTo: 5200 }); break;
+    case 'beacon': tone({ freq: 392, dur: 0.3, gain: 0.1 }); tone({ freq: 523, dur: 0.34, gain: 0.1, delay: 0.12 }); tone({ freq: 659, dur: 0.4, gain: 0.11, delay: 0.25 }); tone({ freq: 784, dur: 0.5, gain: 0.12, delay: 0.38 }); tone({ freq: 1047, dur: 0.8, gain: 0.09, delay: 0.55 }); break;
+    case 'tutorial': tone({ freq: 660, dur: 0.08, gain: 0.09 }); tone({ freq: 880, dur: 0.14, gain: 0.1, delay: 0.07 }); break;
     // 界面
     case 'click': tone({ freq: 700, type: 'triangle', dur: 0.045, gain: 0.09 }); break;
     case 'err': tone({ freq: 200, type: 'square', dur: 0.12, gain: 0.1 }); break;
