@@ -3290,3 +3290,16 @@ body.landscape .net-panel .net-card, body.landscape .net-panel .pause-card { pad
 body.landscape #pausePanel .pause-block { padding: 7px 9px; gap: 6px; }
 body.landscape #pausePanel .pause-actions .bm-btn { min-height: 40px; font-size: 14px; }
 body.landscape #pausePanel .pause-actions .bm-btn-slim { min-height: 34px; font-size: 12.5px; }
+
+/* 主界面打开时：把背景里的游戏内按钮（上岛/陀螺仪/时间/底部 4 个按钮/摇杆/物品栏等）全部藏起来，只留全景 */
+body.menu-open .topbar,
+body.menu-open #fpUI,
+body.menu-open #orbitUI,
+body.menu-open #crosshair,
+body.menu-open #hint,
+body.menu-open #fpsChip,
+body.menu-open #exitBtn,
+body.menu-open #landBtn2,
+body.menu-open #hurtFlash {
+  display: none !important;
+}
