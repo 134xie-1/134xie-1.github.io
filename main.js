@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.02';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.02';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.03';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.03';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3996,12 +3996,13 @@ function chopTree(i) {
   tr.respawnAt = performance.now() + TREE_RESPAWN_MS;
   rebuildTreeMesh();
   swingAt = performance.now();
-  invAdd('wood', 5);
+  const woodN = starAxeCrafted ? 8 : 5;
+  invAdd('wood', woodN);
   achieve('chop');
   spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 12);
   sfx('break');
   vibrate();
-  toast('砍倒一棵树，获得木料 ×5 🪵（10 分钟后长回来）');
+  toast('砍倒一棵树，获得木料 ×' + woodN + ' 🪵（10 分钟后长回来）' + (starAxeCrafted ? ' · 星石斧加成' : ''));
   if (net.status === 'on') netSend({ t: 'tree', i });
 }
 // 攻击/挖掘键：面前近距离的树也能砍（前方有丧尸或玩家时不抢攻击）
@@ -4292,13 +4293,13 @@ flowerMeshes.forEach((f, i) => {
     active: () => !f.picked,
   });
 });
-// 旁边的树：靠近显示「砍树 +5🪵」
+// 旁边的树：靠近显示「砍树 +5🪵」（星石斧 +8🪵）
 TREES.forEach((tr) => {
   INTERACTABLES.push({
     x: tr.x, z: tr.z, r: 1.1,
     zone: () => !inHouse(),
     active: () => tr.alive,
-    label: () => '砍树 +5🪵',
+    label: () => '砍树 +' + (starAxeCrafted ? 8 : 5) + '🪵',
     act: () => chopTree(tr.i),
   });
 });
@@ -4314,7 +4315,7 @@ INTERACTABLES.push({
   label: () => {
     if (story.bossDefeated) {
       return inv.shard >= SHARD_REVIVE_COST
-        ? '✨ 复活' + BOSS_NAME + '（消耗 💠' + SHARD_REVIVE_COST + '）'
+        ? '✨ 复活' + BOSS_NAME + '（💠' + SHARD_REVIVE_COST + '）'
         : '💠 星石碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
     }
     return '放上星核，点亮浮空灯';
@@ -5657,6 +5658,9 @@ function swingAmount() {
 let buildMat = 'stone';
 let pickUpgraded = false;
 let swordCrafted = false;
+let starSwordCrafted = false;
+let starPickCrafted = false;
+let starAxeCrafted = false;
 let targetedBlock = null;
 let pvpActive = false;
 const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
@@ -6018,6 +6022,7 @@ function mcRebuildMesh() {
 /* ---------- 丧尸（夜晚出现；只会追打玩家，不破坏方块） ---------- */
 const zombies = [];
 const Z_MAX = 4;
+const ZOMBIE_MAX_HP = 100;
 let zSpawnTimer = 3;
 const zombieMeshes = (() => {
   const SKIN = hex('#6f9a4e');
@@ -6088,7 +6093,7 @@ function spawnZombie() {
       if (torchLitAt(x, z)) continue; // 火把照亮的地方不刷丧尸
       if (waterDepthAt(x, z) > 0.15) continue;
     }
-    zombies.push({ x, z, y: zombieGroundAt(x, z), yaw: 0, hp: 20, atkCd: 0.8, hurt: 0, anim: 0, mv: false });
+    zombies.push({ x, z, y: zombieGroundAt(x, z), yaw: 0, hp: ZOMBIE_MAX_HP, atkCd: 0.8, hurt: 0, anim: 0, mv: false });
     return;
   }
 }
@@ -6679,6 +6684,9 @@ const RECIPES = [
   { id: 'chest', name: '箱子', icon: '📦', cost: { wood: 8 }, gives: { chest: 1 }, desc: '64 格储物箱，可放任意位置' },
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
+  { id: 'starsword', name: '星石剑', icon: '🗡', cost: { wood: 3, shard: 10 }, gives: { starSword: 1 }, once: true, desc: '顶级武器 · 攻击 52（蓄力 104）' },
+  { id: 'starpick', name: '星石镐', icon: '⛏', cost: { wood: 3, shard: 8 }, gives: { starPick: 1 }, once: true, desc: '顶级镐子 · 挖石头/矿石 2.5 倍速' },
+  { id: 'staraxe', name: '星石斧', icon: '🪓', cost: { wood: 3, shard: 8 }, gives: { starAxe: 1 }, once: true, desc: '顶级斧头 · 砍一棵树得 8 木料' },
 ];
 // 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 星石甲）
 for (const tier of ARMOR_TIERS) {
@@ -6771,6 +6779,10 @@ function craftDo(id) {
   }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
+  if (r.gives.starSword) { starSwordCrafted = true; toast('打造出星石剑！🗡'); }
+  if (r.gives.starPick) { starPickCrafted = true; toast('打造出星石镐！⛏'); }
+  if (r.gives.starAxe) { starAxeCrafted = true; toast('打造出星石斧！🪓'); }
+  syncToolLabels();
   if (r.once) r.done = true;
   achieve('craft');
   resBadgeUpdate();
@@ -6801,6 +6813,18 @@ const craftList = document.getElementById('craftList');
 const blockBar = document.getElementById('blockBar');
 const blockChips = [...document.querySelectorAll('.block-chip')];
 const swordChip = document.getElementById('swordChip');
+function syncToolLabels() {
+  const starMap = { pick: starPickCrafted, axe: starAxeCrafted, sword: starSwordCrafted };
+  const nameMap = { pick: starPickCrafted ? '星石镐' : '镐子', axe: starAxeCrafted ? '星石斧' : '斧头', sword: starSwordCrafted ? '星石剑' : '木剑' };
+  for (const el of toolChips) {
+    const tl = el.dataset.tool;
+    if (!(tl in starMap)) continue;
+    el.classList.toggle('star-tool', !!starMap[tl]);
+    el.setAttribute('aria-label', nameMap[tl]);
+    el.title = nameMap[tl];
+  }
+  if (swordChip) swordChip.hidden = !(swordCrafted || starSwordCrafted);
+}
 document.getElementById('craftCloseBtn').addEventListener('click', closeCraftPanel);
 craftList.addEventListener('click', (e) => {
   const btn = e.target.closest('.craft-item');
@@ -6811,6 +6835,7 @@ blockChips.forEach((el) => el.addEventListener('click', () => {
   setTool('build');
   blockBarUpdate();
 }));
+syncToolLabels();
 
 function spawnShards(b, n) {
   for (let i = 0; i < n; i++) {
@@ -6831,7 +6856,13 @@ function mineSwing() {
   if (m.hp < 0) return;
   const dmgTable = curTool === 'build' ? TOOL_DMG.hand : TOOL_DMG[curTool];
   let dm = dmgTable[targetedBlock.mat] || 0.34;
-  if (curTool === 'pick' && pickUpgraded && (targetedBlock.mat === 'stone' || targetedBlock.mat === 'ore')) dm *= 1.5;
+  const bmat = targetedBlock.mat;
+  if (curTool === 'pick') {
+    if (starPickCrafted && (bmat === 'stone' || bmat === 'ore' || bmat === 'moss')) dm *= 2.5;
+    else if (pickUpgraded && (bmat === 'stone' || bmat === 'ore')) dm *= 1.5;
+  } else if (curTool === 'axe' && starAxeCrafted && (bmat === 'wood' || bmat === 'plankfull' || bmat === 'plankslab' || bmat === 'chest' || bmat === 'workbench')) {
+    dm *= 2;
+  }
   swingAt = performance.now();
   sfx(targetedBlock.mat === 'wood' ? 'hit_wood' : targetedBlock.mat === 'ore' ? 'hit_ore' : 'hit_stone');
   targetedBlock.dmg += dm;
@@ -6874,7 +6905,7 @@ function atkCdUpdate() {
 function attackSwing() {
   if (pvp.cooldown > 0) return;
   pvp.cooldown = 0.45;
-  const baseDmg = curTool === 'sword' ? 26 : curTool === 'axe' ? 18 : curTool === 'pick' ? 12 : 6;
+  const baseDmg = curTool === 'sword' ? (starSwordCrafted ? 52 : 26) : curTool === 'axe' ? (starAxeCrafted ? 34 : 18) : curTool === 'pick' ? (starPickCrafted ? 22 : 12) : 6;
   // 冷却回满时伤害加倍，出招后冷却清零
   const charged = atkCd >= 0.999;
   const dmg = charged ? baseDmg * 2 : baseDmg;
@@ -7002,7 +7033,7 @@ function resBadgeUpdate() {
 }
 toolChips.forEach((el) => el.addEventListener('click', () => setTool(el.dataset.tool)));
 function setTool(tool) {
-  if (tool === 'sword' && !swordCrafted) return;
+  if (tool === 'sword' && !swordCrafted && !starSwordCrafted) return;
   curTool = tool;
   for (const el of toolChips) el.classList.toggle('on', el.dataset.tool === tool);
   blockBarUpdate();
@@ -8452,6 +8483,9 @@ function freshSaveData(world) {
     inv: {},
     swordCrafted: false,
     pickUpgraded: false,
+    starSwordCrafted: false,
+    starPickCrafted: false,
+    starAxeCrafted: false,
     satiety: 100,
     archSeed: newArchSeed(),
     player: { x: 0, z: 0, yaw: 0, pitch: world === 'mc' ? 0.04 : 0 },
@@ -8582,8 +8616,8 @@ function closeCreativePanel() {
   });
   const sw = document.getElementById('devSwordBtn');
   const pk = document.getElementById('devPickBtn');
-  if (sw) sw.addEventListener('click', () => { swordCrafted = true; swordChip.hidden = false; toast('已解锁木剑 🗡'); });
-  if (pk) pk.addEventListener('click', () => { pickUpgraded = true; toast('已解锁坚镐 ⛏'); });
+  if (sw) sw.addEventListener('click', () => { swordCrafted = true; swordChip.hidden = false; syncToolLabels(); toast('已解锁木剑 🗡'); });
+  if (pk) pk.addEventListener('click', () => { pickUpgraded = true; syncToolLabels(); toast('已解锁坚镐 ⛏'); });
 }
 
 /* ---------- 设置面板：帧率上限 / 画质 / 视野 / 灵敏度 / 显示帧率 ---------- */
@@ -9036,13 +9070,15 @@ function renderBrowserApp(body) {
     + '<li>小屋是安全屋，丧尸进不来。</li>'
     + '<li>火把照亮的地方不会刷新丧尸。</li>'
     + '<li>矿区里的石头、木头、矿石、苔藓 30 秒会重新长出来。</li>'
-    + '<li>砍树掉 5 个木料，10 分钟后树会重新长出来。</li>'
+    + '<li>砍树掉 5 个木料（星石斧 8 个），10 分钟后树会重新长出来。</li>'
+    + '<li>夜里丧尸生命 100，击倒有 50% 几率掉 1 枚星石碎片。</li>'
+    + '<li>工作台可以用星石碎片+木料打造星石剑（攻击 52）、星石镐（挖矿 2.5 倍速）、星石斧（砍树 8 木料）。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
     + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
-    + '<li>夜里击倒丧尸有 50% 几率掉落 1 枚星石碎片；击败星蚀巨兽会掉落 50 枚星石碎片。</li>'
+    + '<li>击败星蚀巨兽会掉落 50 枚星石碎片。</li>'
     + '<li>击败星蚀巨兽后，带着 50 枚星石碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
     + '<li>背包上方有 4 个装备栏（头盔、胸甲、护腿、靴子）。在工作台可以用木料、石块和星石碎片打造木甲、石甲、星石甲，品质越高减伤越高（最高 60%）。</li>'
     + '<li>吃食物除了恢复饱食度，也会立刻回血。</li>'
@@ -9374,6 +9410,9 @@ function collectSave() {
     inv: { ...inv },
     swordCrafted,
     pickUpgraded,
+    starSwordCrafted,
+    starPickCrafted,
+    starAxeCrafted,
     satiety,
     archSeed: ARCH.seed,
     player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, gy: player.ground },
@@ -9429,12 +9468,15 @@ function applySave(s) {
   slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
+  starSwordCrafted = !!s.starSwordCrafted;
+  starPickCrafted = !!s.starPickCrafted;
+  starAxeCrafted = !!s.starAxeCrafted;
   satiety = typeof s.satiety === 'number' ? Math.max(0, Math.min(100, s.satiety)) : 100;
   starveT = 0;
   healT = 0;
   statsUpdate();
-  swordChip.hidden = !swordCrafted;
-  if (curTool === 'sword' && !swordCrafted) setTool('hand');
+  syncToolLabels();
+  if (curTool === 'sword' && !swordCrafted && !starSwordCrafted) setTool('hand');
   resBadgeUpdate();
   blockBarUpdate();
   // 一次性配方（木剑、坚镐）读档后保持“已打造”，不能重复打造
@@ -9442,6 +9484,9 @@ function applySave(s) {
     if (!r.once) continue;
     if (r.id === 'sword') r.done = swordCrafted;
     else if (r.id === 'hardpick') r.done = pickUpgraded;
+    else if (r.id === 'starsword') r.done = starSwordCrafted;
+    else if (r.id === 'starpick') r.done = starPickCrafted;
+    else if (r.id === 'staraxe') r.done = starAxeCrafted;
   }
   craftRender();
   // 电瓶车不随存档保存，读档后下车
@@ -9944,6 +9989,8 @@ window.__isle = {
     };
   },
   get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, SHARD_BOSS_DROP, SHARD_ZOMBIE_CHANCE }; },
+  get starTools() { return { sword: starSwordCrafted, pick: starPickCrafted, axe: starAxeCrafted, swordCrafted, pickUpgraded }; },
+  get zombieMaxHp() { return ZOMBIE_MAX_HP; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
   get storyOpen() { return storyPanelOpen; },
   get storyEndOpen() { return storyEndOpen; },
