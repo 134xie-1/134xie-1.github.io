@@ -3822,7 +3822,7 @@ body.pc-mc .boss-bar { display: none !important; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: min(66vw, 270px);
+  max-width: min(80vw, 330px);
   padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid rgba(150, 220, 255, 0.36);
