@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.03';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.03';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.05';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.05';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -5119,7 +5119,8 @@ for (const tier of ARMOR_TIERS) {
 }
 const SHARD_REVIVE_COST = 50;
 const SHARD_BOSS_DROP = 50;
-const SHARD_ZOMBIE_CHANCE = 0.5;
+const SHARD_ZOMBIE_MIN = 1;
+const SHARD_ZOMBIE_MAX = 30;
 const STACK_MAX = 64;
 const HOT_SIZE = 9;
 const BAG_SIZE = 32;
@@ -5669,7 +5670,7 @@ let satiety = 100;
 let hungerCallN = 0; // 饥饿值下降时肚子叫的次数（调试用）
 let starveT = 0;
 let healT = 0;
-let healCallN = 0; // 饱食度满时回血的次数（调试用）
+let healCallN = 0; // 自动消耗饱食度回血的次数（调试用）
 
 // 通用小网格构建器（法线背离 ref 点）
 function miniBuilder(seed) {
@@ -6936,12 +6937,11 @@ function attackSwing() {
       if (zb.hp <= 0) {
         spawnShards({ x: zb.x, y: zb.y + 0.3, z: zb.z, mat: 'moss' }, 10);
         zombies.splice(zi, 1);
-        const gotShard = Math.random() < SHARD_ZOMBIE_CHANCE;
+        const shardN = SHARD_ZOMBIE_MIN + Math.floor(Math.random() * (SHARD_ZOMBIE_MAX - SHARD_ZOMBIE_MIN + 1));
         const gotRotten = Math.random() < 0.35;
-        if (gotShard) invAdd('shard', 1);
+        invAdd('shard', shardN);
         if (gotRotten) invAdd('rotten', 1);
-        let msg = '🧟 击倒丧尸';
-        if (gotShard) msg += ' · 💠 星石碎片 +1（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
+        let msg = '🧟 击倒丧尸 · 💠 星石碎片 +' + shardN + '（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
         if (gotRotten) msg += ' · 腐肉 +1';
         toast(msg);
         achieve('zombie');
@@ -7039,6 +7039,39 @@ function setTool(tool) {
   blockBarUpdate();
 }
 
+// 饱食度与回血：饱食度极缓慢下降（约 2 小时从满到空）
+// 没满血时，只要还有饱食度就会自动消耗饱食度回血：每 10 秒回一颗心（10 血），消耗 1 点饱食度
+// 饱食度清空（0）时不能再回血，并且每分钟掉一颗心（10 血）
+function satietyTick(dt) {
+  if (state.mode !== 'first' || sleepAnim || pauseOpen) return;
+  const satietyBefore = Math.floor(satiety + 0.000001);
+  satiety = Math.max(0, satiety - dt / 75);
+  // 每消耗 1 点饥饿值：肚子咕噜一声
+  if (Math.floor(satiety + 0.000001) < satietyBefore) { sfx('hungry'); hungerCallN++; }
+  if (satiety <= 0) {
+    healT = 0;
+    starveT += dt;
+    if (starveT >= 60) { starveT = 0; pvpTakeHit(10, '饥饿'); }
+  } else {
+    starveT = 0;
+    if (pvp.hp < 100) {
+      healT += dt;
+      if (healT >= 10) {
+        healT = 0;
+        const cost = Math.min(1, satiety);
+        satiety = Math.max(0, satiety - cost);
+        const heal = Math.max(1, Math.min(10, Math.round(10 * cost)));
+        pvp.hp = Math.min(100, pvp.hp + heal);
+        statsUpdate();
+        sfx('heal');
+        healCallN++;
+      }
+    } else {
+      healT = 0;
+    }
+  }
+}
+
 // 每 50ms：粒子、方块再生、瞄准、PVP 状态
 setInterval(() => {
   for (let i = shards.length - 1; i >= 0; i--) {
@@ -7078,36 +7111,7 @@ setInterval(() => {
   pvp.cooldown = Math.max(0, pvp.cooldown - 0.05);
   atkCd = Math.min(1, atkCd + 0.05 / ATK_CD_TIME);
   atkCdUpdate();
-  // 饱食度极缓慢下降（消耗速度降低 30 倍，约 2 小时从满到空）
-  // 满格（≥99）时每 10 秒回一颗心（10 血）；被清空（0）时每分钟掉一颗心（10 血）作为代价
-  if (state.mode === 'first' && !sleepAnim && !pauseOpen) {
-    const satietyBefore = Math.floor(satiety + 0.000001);
-    satiety = Math.max(0, satiety - 0.05 / 75);
-    // 每消耗 1 点饥饿值：肚子咕噜一声
-    if (Math.floor(satiety + 0.000001) < satietyBefore) { sfx('hungry'); hungerCallN++; }
-    if (satiety <= 0) {
-      healT = 0;
-      starveT += 0.05;
-      if (starveT >= 60) { starveT = 0; pvpTakeHit(10, '饥饿'); }
-    } else if (satiety >= 99) {
-      starveT = 0;
-      if (pvp.hp < 100) {
-        healT += 0.05;
-        if (healT >= 10) {
-          healT = 0;
-          pvp.hp = Math.min(100, pvp.hp + 10);
-          statsUpdate();
-          sfx('heal');
-          healCallN++;
-        }
-      } else {
-        healT = 0;
-      }
-    } else {
-      starveT = 0;
-      healT = 0;
-    }
-  }
+  satietyTick(0.05);
   statsUpdate();
   pvp.shake = Math.max(0, pvp.shake - 0.05);
   pvp.hurtFlash = Math.max(0, pvp.hurtFlash - 0.05);
@@ -9071,10 +9075,10 @@ function renderBrowserApp(body) {
     + '<li>火把照亮的地方不会刷新丧尸。</li>'
     + '<li>矿区里的石头、木头、矿石、苔藓 30 秒会重新长出来。</li>'
     + '<li>砍树掉 5 个木料（星石斧 8 个），10 分钟后树会重新长出来。</li>'
-    + '<li>夜里丧尸生命 100，击倒有 50% 几率掉 1 枚星石碎片。</li>'
+    + '<li>夜里丧尸生命 100，击倒每只掉落 1~30 枚星石碎片。</li>'
     + '<li>工作台可以用星石碎片+木料打造星石剑（攻击 52）、星石镐（挖矿 2.5 倍速）、星石斧（砍树 8 木料）。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
-    + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
+    + '<li>没满血时，只要还有饱食度就会自动消耗饱食度回血：每 10 秒回一颗心（10 血），消耗 1 点饱食度；饱食度耗尽后不能再回血，还会每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
     + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
@@ -9988,7 +9992,7 @@ window.__isle = {
       hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
     };
   },
-  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, SHARD_BOSS_DROP, SHARD_ZOMBIE_CHANCE }; },
+  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, SHARD_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX }; },
   get starTools() { return { sword: starSwordCrafted, pick: starPickCrafted, axe: starAxeCrafted, swordCrafted, pickUpgraded }; },
   get zombieMaxHp() { return ZOMBIE_MAX_HP; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
@@ -10147,6 +10151,7 @@ window.__isle = {
   get creative() { return creative; },
   openCreativePanel,
   setSatiety: (v) => { satiety = Math.max(0, Math.min(100, v)); statsUpdate(); },
+  satietyTick,
   statsUpdate,
   setAtkCd: (v) => { atkCd = v; atkCdUpdate(); },
   setLandscape,
