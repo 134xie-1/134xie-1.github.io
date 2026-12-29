@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.05';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.05';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.06';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.06';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2521,9 +2521,9 @@ function syncStoryUI() {
   const txt = cur ? ('⭐ 主线 ' + (story.ch + 1) + '/' + STORY_CHAPTERS.length + ' · ' + cur.title) : '⭐ 主线完成';
   if (txt !== storyChipKey) { storyChipKey = txt; if (storyChipText) storyChipText.textContent = txt; }
   if (shardChip) {
-    const shardHide = hide || (!story.bossDefeated && inv.shard <= 0);
+    const shardHide = hide || (!story.bossDefeated && inv.shard <= 0 && inv.eclipse <= 0);
     if (shardChip.hidden !== shardHide) shardChip.hidden = shardHide;
-    const stxt = '💠 星石碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST;
+    const stxt = '💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + (inv.eclipse > 0 ? ' · 💠 蚀星 ' + inv.eclipse : '');
     if (stxt !== shardChipKey) { shardChipKey = stxt; if (shardChipText) shardChipText.textContent = stxt; }
   }
 }
@@ -2546,7 +2546,7 @@ function renderStoryPanel() {
         + '<span class="story-state">' + stateTxt + '</span></li>';
     }).join('');
   }
-  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal() + ' · 💠 星石碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST;
+  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal() + ' · 💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + ' · 💠 蚀星 ' + inv.eclipse;
   if (storyNowEl) storyNowEl.textContent = story.ch >= STORY_CHAPTERS.length ? '主线完成' : '第 ' + (story.ch + 1) + ' / ' + STORY_CHAPTERS.length + ' 章';
 }
 
@@ -2649,11 +2649,11 @@ function lightBeacon() {
   startBossSummon();
 }
 
-// 用 50 枚星石碎片在浮空灯台（祭坛）复活 Boss：复活后必须重新击败它
+// 用 50 枚星光碎片在浮空灯台（祭坛）复活 Boss：复活后必须重新击败它
 function reviveBossAtAltar() {
   if (tutorial.active || !story.bossDefeated) return;
   if (inv.shard < SHARD_REVIVE_COST) {
-    toast('💠 星石碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）· 夜里打丧尸有几率掉落');
+    toast('💫 星光碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）· 夜里打丧尸会掉落');
     return;
   }
   invTake('shard', SHARD_REVIVE_COST);
@@ -2675,7 +2675,7 @@ function reviveBossAtAltar() {
       life, max: life, s: 0.07 + Math.random() * 0.06, rot: Math.random() * 6.28,
     });
   }
-  toast('💫 星石碎片汇聚，' + BOSS_NAME + ' 复活了！必须重新击败它');
+  toast('💫 星光碎片汇聚，' + BOSS_NAME + ' 复活了！必须重新击败它');
   startBossSummon();
 }
 
@@ -2760,8 +2760,8 @@ function defeatBoss() {
     });
   }
   spawnShards({ x: boss.x, y: gy + 1.1, z: boss.z, mat: 'ore' }, 16);
-  invAdd('shard', SHARD_BOSS_DROP);
-  toast('🎉 击败了 ' + BOSS_NAME + '！掉落 💠 星石碎片 ×' + SHARD_BOSS_DROP);
+  invAdd('eclipse', ECLIPSE_BOSS_DROP);
+  toast('🎉 击败了 ' + BOSS_NAME + '！掉落 💠 蚀星 ×' + ECLIPSE_BOSS_DROP);
   storyTick();
 }
 function bossTick(dt) {
@@ -2854,7 +2854,8 @@ function showStoryEnding() {
     storyEndStats.innerHTML = '<span>🌼 野花 ' + flowerCount + '/' + FLOWER_TOTAL + '</span>'
       + '<span>📖 手账 ' + doneCount + '/' + ACHIEVEMENTS.length + '</span>'
       + '<span>✨ 星核 ' + storyCoreTotal() + '/' + storyCoreTotal() + '</span>'
-      + '<span>💠 星石碎片 ' + inv.shard + '</span>'
+      + '<span>💫 星光碎片 ' + inv.shard + '</span>'
+      + '<span>💠 蚀星 ' + inv.eclipse + '</span>'
       + '<span>👾 ' + BOSS_NAME + ' 已击败</span>';
   }
   storyEndEl.hidden = false;
@@ -4002,7 +4003,7 @@ function chopTree(i) {
   spawnShards({ x: tr.x, y: tr.baseY + 0.35, z: tr.z, mat: 'wood' }, 12);
   sfx('break');
   vibrate();
-  toast('砍倒一棵树，获得木料 ×' + woodN + ' 🪵（10 分钟后长回来）' + (starAxeCrafted ? ' · 星石斧加成' : ''));
+  toast('砍倒一棵树，获得木料 ×' + woodN + ' 🪵（10 分钟后长回来）' + (starAxeCrafted ? ' · 蚀星斧加成' : ''));
   if (net.status === 'on') netSend({ t: 'tree', i });
 }
 // 攻击/挖掘键：面前近距离的树也能砍（前方有丧尸或玩家时不抢攻击）
@@ -4293,7 +4294,7 @@ flowerMeshes.forEach((f, i) => {
     active: () => !f.picked,
   });
 });
-// 旁边的树：靠近显示「砍树 +5🪵」（星石斧 +8🪵）
+// 旁边的树：靠近显示「砍树 +5🪵」（蚀星斧 +8🪵）
 TREES.forEach((tr) => {
   INTERACTABLES.push({
     x: tr.x, z: tr.z, r: 1.1,
@@ -4304,7 +4305,7 @@ TREES.forEach((tr) => {
   });
 });
 
-// 浮空灯台（祭坛）：集齐星核点亮浮空灯；击败 Boss 后可用 50 枚星石碎片复活它
+// 浮空灯台（祭坛）：集齐星核点亮浮空灯；击败 Boss 后可用 50 枚星光碎片复活它
 INTERACTABLES.push({
   x: BEACON.x, z: BEACON.z, r: 1.45,
   zone: () => state.world === 'isle' && !pcMc && !tutorial.active,
@@ -4315,8 +4316,8 @@ INTERACTABLES.push({
   label: () => {
     if (story.bossDefeated) {
       return inv.shard >= SHARD_REVIVE_COST
-        ? '✨ 复活' + BOSS_NAME + '（💠' + SHARD_REVIVE_COST + '）'
-        : '💠 星石碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
+        ? '✨ 复活' + BOSS_NAME + '（💫' + SHARD_REVIVE_COST + '）'
+        : '💫 星光碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
     }
     return '放上星核，点亮浮空灯';
   },
@@ -5089,9 +5090,10 @@ const ITEMS = {
   meat: { name: '烤肉', icon: '🍖', food: 45 },
   chest: { name: '箱子', icon: '📦', place: 'chest' },
   workbench: { name: '工作台', icon: '🛠', place: 'workbench' },
-  shard: { name: '星石碎片', icon: '💠' },
+  shard: { name: '星光碎片', icon: '💫' },
+  eclipse: { name: '蚀星', icon: '💠' },
 };
-// 盔甲：4 个部位 × 3 种品质（木甲 / 石甲 / 星石甲）
+// 盔甲：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 const ARMOR_SLOTS = [
   { id: 'helmet', name: '头盔', icon: '⛑️' },
   { id: 'chest', name: '胸甲', icon: '🎽' },
@@ -5105,9 +5107,9 @@ const ARMOR_TIERS = [
   { key: 'stone', setName: '石甲', prefix: '石', quality: 'stone', qualityName: '精良',
     defense: { helmet: 7, chest: 12, legs: 10, boots: 6 },
     cost: { helmet: { wood: 3, stone: 4 }, chest: { wood: 4, stone: 6 }, legs: { wood: 3, stone: 5 }, boots: { wood: 2, stone: 3 } } },
-  { key: 'star', setName: '星石甲', prefix: '星石', quality: 'star', qualityName: '传说',
+  { key: 'star', setName: '蚀星甲', prefix: '蚀星', quality: 'star', qualityName: '传说',
     defense: { helmet: 12, chest: 20, legs: 16, boots: 12 },
-    cost: { helmet: { wood: 4, shard: 6 }, chest: { wood: 6, shard: 8 }, legs: { wood: 5, shard: 7 }, boots: { wood: 3, shard: 5 } } },
+    cost: { helmet: { wood: 4, eclipse: 6 }, chest: { wood: 6, eclipse: 8 }, legs: { wood: 5, eclipse: 7 }, boots: { wood: 3, eclipse: 5 } } },
 ];
 for (const tier of ARMOR_TIERS) {
   for (const sl of ARMOR_SLOTS) {
@@ -5118,7 +5120,7 @@ for (const tier of ARMOR_TIERS) {
   }
 }
 const SHARD_REVIVE_COST = 50;
-const SHARD_BOSS_DROP = 50;
+const ECLIPSE_BOSS_DROP = 50;
 const SHARD_ZOMBIE_MIN = 1;
 const SHARD_ZOMBIE_MAX = 30;
 const STACK_MAX = 64;
@@ -6674,7 +6676,7 @@ INTERACTABLES.push({
 }
 
 // 合成配方
-const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💠' };
+const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💫', eclipse: '💠' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
   { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '可放在地上，点「使用工作台」打开完整合成' },
@@ -6685,11 +6687,11 @@ const RECIPES = [
   { id: 'chest', name: '箱子', icon: '📦', cost: { wood: 8 }, gives: { chest: 1 }, desc: '64 格储物箱，可放任意位置' },
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
-  { id: 'starsword', name: '星石剑', icon: '🗡', cost: { wood: 3, shard: 10 }, gives: { starSword: 1 }, once: true, desc: '顶级武器 · 攻击 52（蓄力 104）' },
-  { id: 'starpick', name: '星石镐', icon: '⛏', cost: { wood: 3, shard: 8 }, gives: { starPick: 1 }, once: true, desc: '顶级镐子 · 挖石头/矿石 2.5 倍速' },
-  { id: 'staraxe', name: '星石斧', icon: '🪓', cost: { wood: 3, shard: 8 }, gives: { starAxe: 1 }, once: true, desc: '顶级斧头 · 砍一棵树得 8 木料' },
+  { id: 'starsword', name: '蚀星剑', icon: '🗡', cost: { wood: 3, eclipse: 10 }, gives: { starSword: 1 }, once: true, desc: '顶级武器 · 攻击 52（蓄力 104）' },
+  { id: 'starpick', name: '蚀星镐', icon: '⛏', cost: { wood: 3, eclipse: 8 }, gives: { starPick: 1 }, once: true, desc: '顶级镐子 · 挖石头/矿石 2.5 倍速' },
+  { id: 'staraxe', name: '蚀星斧', icon: '🪓', cost: { wood: 3, eclipse: 8 }, gives: { starAxe: 1 }, once: true, desc: '顶级斧头 · 砍一棵树得 8 木料' },
 ];
-// 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 星石甲）
+// 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 for (const tier of ARMOR_TIERS) {
   for (const sl of ARMOR_SLOTS) {
     const itemId = 'armor_' + tier.key + '_' + sl.id;
@@ -6780,9 +6782,9 @@ function craftDo(id) {
   }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
-  if (r.gives.starSword) { starSwordCrafted = true; toast('打造出星石剑！🗡'); }
-  if (r.gives.starPick) { starPickCrafted = true; toast('打造出星石镐！⛏'); }
-  if (r.gives.starAxe) { starAxeCrafted = true; toast('打造出星石斧！🪓'); }
+  if (r.gives.starSword) { starSwordCrafted = true; toast('打造出蚀星剑！🗡'); }
+  if (r.gives.starPick) { starPickCrafted = true; toast('打造出蚀星镐！⛏'); }
+  if (r.gives.starAxe) { starAxeCrafted = true; toast('打造出蚀星斧！🪓'); }
   syncToolLabels();
   if (r.once) r.done = true;
   achieve('craft');
@@ -6816,7 +6818,7 @@ const blockChips = [...document.querySelectorAll('.block-chip')];
 const swordChip = document.getElementById('swordChip');
 function syncToolLabels() {
   const starMap = { pick: starPickCrafted, axe: starAxeCrafted, sword: starSwordCrafted };
-  const nameMap = { pick: starPickCrafted ? '星石镐' : '镐子', axe: starAxeCrafted ? '星石斧' : '斧头', sword: starSwordCrafted ? '星石剑' : '木剑' };
+  const nameMap = { pick: starPickCrafted ? '蚀星镐' : '镐子', axe: starAxeCrafted ? '蚀星斧' : '斧头', sword: starSwordCrafted ? '蚀星剑' : '木剑' };
   for (const el of toolChips) {
     const tl = el.dataset.tool;
     if (!(tl in starMap)) continue;
@@ -6941,7 +6943,7 @@ function attackSwing() {
         const gotRotten = Math.random() < 0.35;
         invAdd('shard', shardN);
         if (gotRotten) invAdd('rotten', 1);
-        let msg = '🧟 击倒丧尸 · 💠 星石碎片 +' + shardN + '（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
+        let msg = '🧟 击倒丧尸 · 💫 星光碎片 +' + shardN + '（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
         if (gotRotten) msg += ' · 腐肉 +1';
         toast(msg);
         achieve('zombie');
@@ -9074,17 +9076,17 @@ function renderBrowserApp(body) {
     + '<li>小屋是安全屋，丧尸进不来。</li>'
     + '<li>火把照亮的地方不会刷新丧尸。</li>'
     + '<li>矿区里的石头、木头、矿石、苔藓 30 秒会重新长出来。</li>'
-    + '<li>砍树掉 5 个木料（星石斧 8 个），10 分钟后树会重新长出来。</li>'
-    + '<li>夜里丧尸生命 100，击倒每只掉落 1~30 枚星石碎片。</li>'
-    + '<li>工作台可以用星石碎片+木料打造星石剑（攻击 52）、星石镐（挖矿 2.5 倍速）、星石斧（砍树 8 木料）。</li>'
+    + '<li>砍树掉 5 个木料（蚀星斧 8 个），10 分钟后树会重新长出来。</li>'
+    + '<li>夜里丧尸生命 100，击倒每只掉落 1~30 枚星光碎片；星光碎片用来复活 Boss，和打造材料「蚀星」是两种东西。</li>'
+    + '<li>工作台可以用蚀星+木料打造蚀星剑（攻击 52）、蚀星镐（挖矿 2.5 倍速）、蚀星斧（砍树 8 木料）。</li>'
     + '<li>背包里的小工作台可以做火把和普通工作台。</li>'
     + '<li>没满血时，只要还有饱食度就会自动消耗饱食度回血：每 10 秒回一颗心（10 血），消耗 1 点饱食度；饱食度耗尽后不能再回血，还会每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
     + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
-    + '<li>击败星蚀巨兽会掉落 50 枚星石碎片。</li>'
-    + '<li>击败星蚀巨兽后，带着 50 枚星石碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
-    + '<li>背包上方有 4 个装备栏（头盔、胸甲、护腿、靴子）。在工作台可以用木料、石块和星石碎片打造木甲、石甲、星石甲，品质越高减伤越高（最高 60%）。</li>'
+    + '<li>击败星蚀巨兽会掉落 50 枚蚀星；蚀星是打造顶级装备的材料。</li>'
+    + '<li>击败星蚀巨兽后，带着 50 枚星光碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
+    + '<li>背包上方有 4 个装备栏（头盔、胸甲、护腿、靴子）。在工作台可以用木料、石块和蚀星打造木甲、石甲、蚀星甲，品质越高减伤越高（最高 60%）。</li>'
     + '<li>吃食物除了恢复饱食度，也会立刻回血。</li>'
     + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
     + '</ul></div>';
@@ -9461,6 +9463,7 @@ function applySave(s) {
   inv.plankslab = (s.inv && s.inv.plankslab) || 0;
   for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest', 'workbench']) inv[fk] = (s.inv && s.inv[fk]) || 0;
   inv.shard = (s.inv && s.inv.shard) || 0;
+  inv.eclipse = (s.inv && s.inv.eclipse) || 0;
   for (const id of ARMOR_ITEM_IDS) inv[id] = (s.inv && s.inv[id]) || 0;
   equip = { helmet: null, chest: null, legs: null, boots: null };
   if (s.equip && typeof s.equip === 'object') {
@@ -9971,6 +9974,7 @@ window.__isle = {
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
       bossDefeated: story.bossDefeated, bossHp: story.bossHp,
       shards: inv.shard,
+      eclipses: inv.eclipse,
     };
   },
   get equip() { return { ...equip }; },
@@ -9992,7 +9996,7 @@ window.__isle = {
       hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
     };
   },
-  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, SHARD_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX }; },
+  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, ECLIPSE_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX }; },
   get starTools() { return { sword: starSwordCrafted, pick: starPickCrafted, axe: starAxeCrafted, swordCrafted, pickUpgraded }; },
   get zombieMaxHp() { return ZOMBIE_MAX_HP; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
