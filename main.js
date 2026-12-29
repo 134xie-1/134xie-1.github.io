@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.0';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.0';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.02';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.02';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -42,6 +42,8 @@ const resBadge = document.getElementById('resBadge');
 // 主线 / 新手教程
 const storyChip = document.getElementById('storyChip');
 const storyChipText = document.getElementById('storyChipText');
+const shardChip = document.getElementById('shardChip');
+const shardChipText = document.getElementById('shardChipText');
 const storyPanel = document.getElementById('storyPanel');
 const storyIntroEl = document.getElementById('storyIntro');
 const storyListEl = document.getElementById('storyList');
@@ -2423,7 +2425,7 @@ for (const a of ACHIEVEMENTS) progress.done[a.id] = false;
 /* ============================================================
    主线「星核归位」 + 新手教程模式（引导：ZDY（星期四））
    ============================================================ */
-const BEACON = { x: -0.23, z: 0.12 }; // 浮空灯台：出生点左前方、小路旁
+const BEACON = { x: 3.55, z: -0.35 }; // 浮空灯台：小屋右侧的空地
 const STORY_MAIN_CORE = { x: 4.2, z: 2.4 }; // 大岛上的那一枚星核
 const CORE_RING = { x: 0.3, z: -0.1, y: 5.2, r: 1.5 }; // 所有星核归位后浮在正岛上空的位置
 const BOSS_NAME = '星蚀巨兽';
@@ -2445,6 +2447,7 @@ const boss = {
 let bossBarKey = '';
 let bossCutFlash = false;
 let storyChipKey = '';
+let shardChipKey = '';
 let storyPanelOpen = false;
 let storyEndOpen = false;
 let storyPanelHideTimer = 0;
@@ -2473,7 +2476,7 @@ const STORY_CHAPTERS = [
     hint: '大岛和每座小岛上各有一枚星核，会发出金色光柱，靠近就能拾取。',
     check: () => { const n = storyCoreTotal(); for (let i = 0; i < n; i++) if (!story.cores[i]) return false; return true; }, reward: null },
   { id: 'beacon', icon: '🌟', title: '点亮浮空灯', goal: '把星核放回大岛的浮空灯台',
-    hint: '浮空灯台就在出生点左前方的小路旁，走近点「放上星核，点亮浮空灯」。它会放出强光并召唤出……',
+    hint: '浮空灯台就在小屋右侧的空地上，走近点「放上星核，点亮浮空灯」。它会放出强光并召唤出……',
     check: () => !!story.beacon, reward: null },
   { id: 'boss', icon: '👾', title: '击败星蚀巨兽', goal: '击败被强光唤醒的 Boss（生命 2000 · 伤害 10）',
     hint: '它每一下会打掉 10 点生命。吃食物可以回血，用木剑蓄力打它更疼；被击倒会回到出生点。',
@@ -2517,6 +2520,12 @@ function syncStoryUI() {
   const cur = story.ch < STORY_CHAPTERS.length ? STORY_CHAPTERS[story.ch] : null;
   const txt = cur ? ('⭐ 主线 ' + (story.ch + 1) + '/' + STORY_CHAPTERS.length + ' · ' + cur.title) : '⭐ 主线完成';
   if (txt !== storyChipKey) { storyChipKey = txt; if (storyChipText) storyChipText.textContent = txt; }
+  if (shardChip) {
+    const shardHide = hide || (!story.bossDefeated && inv.shard <= 0);
+    if (shardChip.hidden !== shardHide) shardChip.hidden = shardHide;
+    const stxt = '💠 星石碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST;
+    if (stxt !== shardChipKey) { shardChipKey = stxt; if (shardChipText) shardChipText.textContent = stxt; }
+  }
 }
 
 function renderStoryPanel() {
@@ -2537,7 +2546,7 @@ function renderStoryPanel() {
         + '<span class="story-state">' + stateTxt + '</span></li>';
     }).join('');
   }
-  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal();
+  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal() + ' · 💠 星石碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST;
   if (storyNowEl) storyNowEl.textContent = story.ch >= STORY_CHAPTERS.length ? '主线完成' : '第 ' + (story.ch + 1) + ' / ' + STORY_CHAPTERS.length + ' 章';
 }
 
@@ -2640,6 +2649,36 @@ function lightBeacon() {
   startBossSummon();
 }
 
+// 用 50 枚星石碎片在浮空灯台（祭坛）复活 Boss：复活后必须重新击败它
+function reviveBossAtAltar() {
+  if (tutorial.active || !story.bossDefeated) return;
+  if (inv.shard < SHARD_REVIVE_COST) {
+    toast('💠 星石碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）· 夜里打丧尸有几率掉落');
+    return;
+  }
+  invTake('shard', SHARD_REVIVE_COST);
+  story.bossDefeated = false;
+  story.ended = false;
+  story.bossHp = BOSS_MAX_HP;
+  story.ch = STORY_CHAPTERS.length - 1;
+  storyChipKey = '';
+  bossBarKey = '';
+  if (storyPanelOpen) renderStoryPanel();
+  syncStoryUI();
+  sfx('beacon');
+  vibrate('light');
+  const gy = groundAt(BEACON.x, BEACON.z);
+  for (let k = 0; k < 22; k++) {
+    const life = 0.8 + Math.random() * 0.7;
+    driftPuffs.push({
+      x: BEACON.x + (Math.random() - 0.5) * 0.9, y: gy + 0.9 + Math.random() * 1.3, z: BEACON.z + (Math.random() - 0.5) * 0.9,
+      life, max: life, s: 0.07 + Math.random() * 0.06, rot: Math.random() * 6.28,
+    });
+  }
+  toast('💫 星石碎片汇聚，' + BOSS_NAME + ' 复活了！必须重新击败它');
+  startBossSummon();
+}
+
 /* ---------- Boss「星蚀巨兽」：2000 血、每下 10 点伤害 ---------- */
 function bossBarSync() {
   if (!bossBarEl) return;
@@ -2721,7 +2760,8 @@ function defeatBoss() {
     });
   }
   spawnShards({ x: boss.x, y: gy + 1.1, z: boss.z, mat: 'ore' }, 16);
-  toast('🎉 击败了 ' + BOSS_NAME + '！');
+  invAdd('shard', SHARD_BOSS_DROP);
+  toast('🎉 击败了 ' + BOSS_NAME + '！掉落 💠 星石碎片 ×' + SHARD_BOSS_DROP);
   storyTick();
 }
 function bossTick(dt) {
@@ -2814,6 +2854,7 @@ function showStoryEnding() {
     storyEndStats.innerHTML = '<span>🌼 野花 ' + flowerCount + '/' + FLOWER_TOTAL + '</span>'
       + '<span>📖 手账 ' + doneCount + '/' + ACHIEVEMENTS.length + '</span>'
       + '<span>✨ 星核 ' + storyCoreTotal() + '/' + storyCoreTotal() + '</span>'
+      + '<span>💠 星石碎片 ' + inv.shard + '</span>'
       + '<span>👾 ' + BOSS_NAME + ' 已击败</span>';
   }
   storyEndEl.hidden = false;
@@ -4262,13 +4303,26 @@ TREES.forEach((tr) => {
   });
 });
 
-// 浮空灯台：集齐每座岛的星核后可以点亮浮空灯
+// 浮空灯台（祭坛）：集齐星核点亮浮空灯；击败 Boss 后可用 50 枚星石碎片复活它
 INTERACTABLES.push({
   x: BEACON.x, z: BEACON.z, r: 1.45,
   zone: () => state.world === 'isle' && !pcMc && !tutorial.active,
-  active: () => story.ch === STORY_CHAPTERS.length - 2 && !story.beacon && !storyEndOpen,
-  label: () => '放上星核，点亮浮空灯',
-  act: () => lightBeacon(),
+  active: () => !storyEndOpen && (
+    (story.ch === STORY_CHAPTERS.length - 2 && !story.beacon) ||
+    (story.bossDefeated && story.ch >= STORY_CHAPTERS.length - 1)
+  ),
+  label: () => {
+    if (story.bossDefeated) {
+      return inv.shard >= SHARD_REVIVE_COST
+        ? '✨ 复活' + BOSS_NAME + '（消耗 💠' + SHARD_REVIVE_COST + '）'
+        : '💠 星石碎片不足（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
+    }
+    return '放上星核，点亮浮空灯';
+  },
+  act: () => {
+    if (story.bossDefeated) { reviveBossAtAltar(); return; }
+    lightBeacon();
+  },
 });
 
 let promptTarget = null;
@@ -5034,13 +5088,46 @@ const ITEMS = {
   meat: { name: '烤肉', icon: '🍖', food: 45 },
   chest: { name: '箱子', icon: '📦', place: 'chest' },
   workbench: { name: '工作台', icon: '🛠', place: 'workbench' },
+  shard: { name: '星石碎片', icon: '💠' },
 };
+// 盔甲：4 个部位 × 3 种品质（木甲 / 石甲 / 星石甲）
+const ARMOR_SLOTS = [
+  { id: 'helmet', name: '头盔', icon: '⛑️' },
+  { id: 'chest', name: '胸甲', icon: '🎽' },
+  { id: 'legs', name: '护腿', icon: '👖' },
+  { id: 'boots', name: '靴子', icon: '🥾' },
+];
+const ARMOR_TIERS = [
+  { key: 'wood', setName: '木甲', prefix: '木', quality: 'wood', qualityName: '普通',
+    defense: { helmet: 4, chest: 8, legs: 6, boots: 4 },
+    cost: { helmet: { wood: 4 }, chest: { wood: 6 }, legs: { wood: 5 }, boots: { wood: 3 } } },
+  { key: 'stone', setName: '石甲', prefix: '石', quality: 'stone', qualityName: '精良',
+    defense: { helmet: 7, chest: 12, legs: 10, boots: 6 },
+    cost: { helmet: { wood: 3, stone: 4 }, chest: { wood: 4, stone: 6 }, legs: { wood: 3, stone: 5 }, boots: { wood: 2, stone: 3 } } },
+  { key: 'star', setName: '星石甲', prefix: '星石', quality: 'star', qualityName: '传说',
+    defense: { helmet: 12, chest: 20, legs: 16, boots: 12 },
+    cost: { helmet: { wood: 4, shard: 6 }, chest: { wood: 6, shard: 8 }, legs: { wood: 5, shard: 7 }, boots: { wood: 3, shard: 5 } } },
+];
+for (const tier of ARMOR_TIERS) {
+  for (const sl of ARMOR_SLOTS) {
+    ITEMS['armor_' + tier.key + '_' + sl.id] = {
+      name: tier.prefix + sl.name, icon: sl.icon, quality: tier.quality,
+      armor: { slot: sl.id, defense: tier.defense[sl.id], setName: tier.setName, qualityName: tier.qualityName },
+    };
+  }
+}
+const SHARD_REVIVE_COST = 50;
+const SHARD_BOSS_DROP = 50;
+const SHARD_ZOMBIE_CHANCE = 0.5;
 const STACK_MAX = 64;
 const HOT_SIZE = 9;
 const BAG_SIZE = 32;
 const hotSlots = new Array(HOT_SIZE).fill(null);
 const bagSlots = new Array(BAG_SIZE).fill(null);
 const ITEM_IDS = Object.keys(ITEMS);
+const ARMOR_ITEM_IDS = ITEM_IDS.filter((id) => ITEMS[id].armor);
+for (const id of ITEM_IDS) if (!(id in inv)) inv[id] = 0;
+let equip = { helmet: null, chest: null, legs: null, boots: null };
 
 function invCount(id) {
   let n = 0;
@@ -5126,36 +5213,109 @@ const hotBarEl = document.getElementById('hotBar');
 const bagPanel = document.getElementById('bagPanel');
 const bagGrid = document.getElementById('bagGrid');
 const bagHot = document.getElementById('bagHot');
+const equipGrid = document.getElementById('equipGrid');
+const armorSummary = document.getElementById('armorSummary');
 const bagBtn = document.getElementById('bagBtn');
 const bagCloseBtn = document.getElementById('bagCloseBtn');
 
+function itemQualityClass(id) {
+  const it = ITEMS[id];
+  return it && it.quality ? ' q-' + it.quality : '';
+}
+function itemTitle(id) {
+  const it = ITEMS[id];
+  if (!it) return '';
+  if (it.armor) return it.name + ' · ' + it.armor.qualityName + '品质 · 减伤 ' + it.armor.defense + '%';
+  return it.name;
+}
+function itemBadge(id) {
+  const it = ITEMS[id];
+  if (!it || !it.armor) return '';
+  const ch = it.quality === 'star' ? '传' : it.quality === 'stone' ? '精' : '普';
+  return '<span class="item-q q-' + it.quality + '">' + ch + '</span>';
+}
+function armorDefenseTotal() {
+  let n = 0;
+  for (const sl of ARMOR_SLOTS) {
+    const id = equip[sl.id];
+    if (id && ITEMS[id] && ITEMS[id].armor) n += ITEMS[id].armor.defense;
+  }
+  return n;
+}
+function armorReduction() {
+  return Math.max(0, Math.min(0.75, armorDefenseTotal() / 100));
+}
+function equipArmor(id) {
+  const def = ITEMS[id];
+  if (!def || !def.armor) return false;
+  if (invCount(id) <= 0) return false;
+  const slot = def.armor.slot;
+  const prev = equip[slot];
+  invTake(id, 1);
+  equip[slot] = id;
+  if (prev) invAdd(prev, 1);
+  invSync();
+  invUIUpdate();
+  sfx('craft');
+  toast((prev ? '已换上 ' : '装备了 ') + def.name + '（' + def.armor.qualityName + ' · 减伤 ' + def.armor.defense + '%）');
+  return true;
+}
+function unequipArmor(slot) {
+  const id = equip[slot];
+  if (!id || !ITEMS[id]) return false;
+  let cap = 0;
+  for (const arr of [hotSlots, bagSlots]) {
+    for (const s of arr) cap += !s ? STACK_MAX : (s.id === id ? STACK_MAX - s.n : 0);
+  }
+  if (cap < 1) { toast('背包满了，放不下脱下的盔甲'); return false; }
+  equip[slot] = null;
+  invAdd(id, 1);
+  invUIUpdate();
+  toast('已脱下 ' + ITEMS[id].name);
+  return true;
+}
+function equipRender() {
+  if (!equipGrid) return;
+  equipGrid.innerHTML = ARMOR_SLOTS.map((sl) => {
+    const id = equip[sl.id];
+    const def = id ? ITEMS[id] : null;
+    const qc = def && def.quality ? ' q-' + def.quality : '';
+    return '<button class="equip-slot' + (def ? ' has' + qc : '') + '" data-eq="' + sl.id + '" type="button" title="' + (def ? itemTitle(id) : sl.name + '（空）') + '">'
+      + '<span class="equip-ico">' + (def ? def.icon : sl.icon) + '</span>'
+      + '<span class="equip-name">' + (def ? def.name : sl.name) + '</span>'
+      + (def ? '<span class="equip-def">-' + def.armor.defense + '%</span>' : '')
+      + '</button>';
+  }).join('');
+  if (armorSummary) armorSummary.textContent = '总减伤 ' + armorDefenseTotal() + '%';
+}
 function hotBarUpdate() {
   if (!hotBarEl) return;
   let html = '';
   for (let i = 0; i < HOT_SIZE; i++) {
     const s = hotSlots[i];
     const sel = s && curTool === 'build' && ITEMS[s.id] && ITEMS[s.id].place === buildMat;
-    html += '<button class="hot-slot' + (sel ? ' sel' : '') + '" data-hot="' + i + '" type="button" aria-label="快捷栏 ' + (i + 1) + '">'
-      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+    html += '<button class="hot-slot' + (s ? itemQualityClass(s.id) : '') + (sel ? ' sel' : '') + '" data-hot="' + i + '" type="button" aria-label="快捷栏 ' + (i + 1) + '"' + (s ? ' title="' + itemTitle(s.id) + '"' : '') + '>'
+      + (s ? ITEMS[s.id].icon + itemBadge(s.id) + '<span class="item-n">' + s.n + '</span>' : '')
       + '</button>';
   }
   hotBarEl.innerHTML = html;
 }
 function bagRender() {
   if (!bagGrid) return;
+  equipRender();
   let g = '';
   for (let i = 0; i < BAG_SIZE; i++) {
     const s = bagSlots[i];
-    g += '<button class="bag-cell' + (s ? ' has' : '') + '" data-bag="' + i + '" type="button">'
-      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+    g += '<button class="bag-cell' + (s ? ' has' + itemQualityClass(s.id) : '') + '" data-bag="' + i + '" type="button"' + (s ? ' title="' + itemTitle(s.id) + '"' : '') + '>'
+      + (s ? ITEMS[s.id].icon + itemBadge(s.id) + '<span class="item-n">' + s.n + '</span>' : '')
       + '</button>';
   }
   bagGrid.innerHTML = g;
   let h = '';
   for (let i = 0; i < HOT_SIZE; i++) {
     const s = hotSlots[i];
-    h += '<button class="bag-cell' + (s ? ' has' : '') + '" data-hot2="' + i + '" type="button">'
-      + (s ? ITEMS[s.id].icon + '<span class="item-n">' + s.n + '</span>' : '')
+    h += '<button class="bag-cell' + (s ? ' has' + itemQualityClass(s.id) : '') + '" data-hot2="' + i + '" type="button"' + (s ? ' title="' + itemTitle(s.id) + '"' : '') + '>'
+      + (s ? ITEMS[s.id].icon + itemBadge(s.id) + '<span class="item-n">' + s.n + '</span>' : '')
       + '</button>';
   }
   bagHot.innerHTML = h;
@@ -5201,6 +5361,8 @@ if (hotBarEl) {
       blockBarUpdate();
       hotBarUpdate();
       toast('已选择 ' + def.name);
+    } else if (def.armor) {
+      equipArmor(s.id);
     } else if (def.food) {
       const canHeal = pvp.hp < 100;
       if (satiety >= 99.5 && !canHeal) { toast('现在还饱着，吃不下'); return; }
@@ -5225,8 +5387,26 @@ if (hotBarEl) {
 }
 if (bagBtn) bagBtn.addEventListener('click', () => { if (bagPanel.hidden) openBag(); else closeBag(); });
 if (bagCloseBtn) bagCloseBtn.addEventListener('click', closeBag);
-if (bagGrid) bagGrid.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) bagMoveToHot(Number(b.dataset.bag)); });
-if (bagHot) bagHot.addEventListener('click', (e) => { const b = e.target.closest('.bag-cell'); if (b) hotMoveToBag(Number(b.dataset.hot2)); });
+if (bagGrid) bagGrid.addEventListener('click', (e) => {
+  const b = e.target.closest('.bag-cell');
+  if (!b) return;
+  const i = Number(b.dataset.bag);
+  const s = bagSlots[i];
+  if (s && ITEMS[s.id] && ITEMS[s.id].armor) { equipArmor(s.id); return; }
+  bagMoveToHot(i);
+});
+if (bagHot) bagHot.addEventListener('click', (e) => {
+  const b = e.target.closest('.bag-cell');
+  if (!b) return;
+  const i = Number(b.dataset.hot2);
+  const s = hotSlots[i];
+  if (s && ITEMS[s.id] && ITEMS[s.id].armor) { equipArmor(s.id); return; }
+  hotMoveToBag(i);
+});
+if (equipGrid) equipGrid.addEventListener('click', (e) => {
+  const b = e.target.closest('.equip-slot');
+  if (b) unequipArmor(b.dataset.eq);
+});
 
 /* ---------- 背包：长按拖动物品（拖到垃圾桶删除 / 拖到别的格子换位置） ---------- */
 const bagTrashEl = document.getElementById('bagTrash');
@@ -5364,8 +5544,8 @@ const chestInvGrid = document.getElementById('chestInvGrid');
 const chestHotGrid = document.getElementById('chestHotGrid');
 const chestCloseBtn = document.getElementById('chestCloseBtn');
 function chestSlotHTML(s, attr, i) {
-  return '<button class="bag-cell' + (s ? ' has' : '') + '" ' + attr + '="' + i + '" type="button">'
-    + (s ? ITEMS[s.id].icon + '<span class="item-n">' + (s.inf ? '∞' : s.n) + '</span>' : '') + '</button>';
+  return '<button class="bag-cell' + (s ? ' has' + itemQualityClass(s.id) : '') + '" ' + attr + '="' + i + '" type="button"' + (s ? ' title="' + itemTitle(s.id) + '"' : '') + '>'
+    + (s ? ITEMS[s.id].icon + itemBadge(s.id) + '<span class="item-n">' + (s.inf ? '∞' : s.n) + '</span>' : '') + '</button>';
 }
 function chestRender() {
   if (!openChestBlock || !chestPanel || chestPanel.hidden) return;
@@ -6488,7 +6668,7 @@ INTERACTABLES.push({
 }
 
 // 合成配方
-const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩' };
+const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💠' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
   { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '可放在地上，点「使用工作台」打开完整合成' },
@@ -6500,6 +6680,17 @@ const RECIPES = [
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
 ];
+// 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 星石甲）
+for (const tier of ARMOR_TIERS) {
+  for (const sl of ARMOR_SLOTS) {
+    const itemId = 'armor_' + tier.key + '_' + sl.id;
+    const it = ITEMS[itemId];
+    RECIPES.push({
+      id: 'craft_' + itemId, name: it.name, icon: it.icon, cost: tier.cost[sl.id], gives: { [itemId]: 1 },
+      desc: tier.setName + ' · ' + tier.qualityName + '品质 · ' + sl.name + ' · 减伤 ' + it.armor.defense + '%',
+    });
+  }
+}
 // 背包里的小工作台：只能做简单的东西（火把、普通工作台）
 const BAG_RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '照明约 4 米，照明范围内不刷丧尸' },
@@ -6574,6 +6765,9 @@ function craftDo(id) {
   if (r.gives.plankslab) invAdd('plankslab', r.gives.plankslab);
   for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest']) {
     if (r.gives[fk]) invAdd(fk, r.gives[fk]);
+  }
+  for (const k of Object.keys(r.gives)) {
+    if (ITEMS[k] && ITEMS[k].armor) { invAdd(k, r.gives[k]); toast('打造出 ' + ITEMS[k].name + '！'); }
   }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
@@ -6711,8 +6905,14 @@ function attackSwing() {
       if (zb.hp <= 0) {
         spawnShards({ x: zb.x, y: zb.y + 0.3, z: zb.z, mat: 'moss' }, 10);
         zombies.splice(zi, 1);
-        if (Math.random() < 0.35) { invAdd('rotten', 1); toast('击倒丧尸，掉落腐肉 🥩'); }
-        else toast('击倒了一只丧尸 🧟');
+        const gotShard = Math.random() < SHARD_ZOMBIE_CHANCE;
+        const gotRotten = Math.random() < 0.35;
+        if (gotShard) invAdd('shard', 1);
+        if (gotRotten) invAdd('rotten', 1);
+        let msg = '🧟 击倒丧尸';
+        if (gotShard) msg += ' · 💠 星石碎片 +1（' + inv.shard + '/' + SHARD_REVIVE_COST + '）';
+        if (gotRotten) msg += ' · 腐肉 +1';
+        toast(msg);
         achieve('zombie');
       }
     }
@@ -6739,6 +6939,10 @@ function attackSwing() {
   if (hitAny) pvp.shake = 0.18;
 }
 function pvpTakeHit(dmg, from) {
+  if (from !== '饥饿') {
+    const red = armorReduction();
+    if (red > 0) dmg = Math.max(1, Math.round(dmg * (1 - red)));
+  }
   pvp.hp -= dmg;
   pvp.hurtFlash = 0.35;
   pvp.shake = 0.22;
@@ -8256,6 +8460,7 @@ function freshSaveData(world) {
     mcBroken: [],
     mcPlaced: [],
     story: defaultStory(),
+    equip: { helmet: null, chest: null, legs: null, boots: null },
   };
 }
 
@@ -8836,7 +9041,10 @@ function renderBrowserApp(body) {
     + '<li>满饱食度会慢慢回血，饿空了每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
-    + '<li>主线：每座岛都有一枚星核，全部找齐后到出生点旁的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
+    + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
+    + '<li>夜里击倒丧尸有 50% 几率掉落 1 枚星石碎片；击败星蚀巨兽会掉落 50 枚星石碎片。</li>'
+    + '<li>击败星蚀巨兽后，带着 50 枚星石碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
+    + '<li>背包上方有 4 个装备栏（头盔、胸甲、护腿、靴子）。在工作台可以用木料、石块和星石碎片打造木甲、石甲、星石甲，品质越高减伤越高（最高 60%）。</li>'
     + '<li>吃食物除了恢复饱食度，也会立刻回血。</li>'
     + '<li>点「联机」创建房间，把链接发给好友；联机后微信和 QQ 可以互发消息。</li>'
     + '</ul></div>';
@@ -9176,6 +9384,7 @@ function collectSave() {
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
       bossDefeated: story.bossDefeated, bossHp: story.bossHp,
     },
+    equip: { helmet: equip.helmet, chest: equip.chest, legs: equip.legs, boots: equip.boots },
   };
   if (MC.built) { data.mcBroken = mcBroken; data.mcPlaced = mcPlaced; }
   return data;
@@ -9208,6 +9417,15 @@ function applySave(s) {
   inv.plankfull = ((s.inv && s.inv.plankfull) || 0) + ((s.inv && s.inv.plank) || 0);
   inv.plankslab = (s.inv && s.inv.plankslab) || 0;
   for (const fk of ['apple', 'mushroom', 'rotten', 'bread', 'meat', 'chest', 'workbench']) inv[fk] = (s.inv && s.inv[fk]) || 0;
+  inv.shard = (s.inv && s.inv.shard) || 0;
+  for (const id of ARMOR_ITEM_IDS) inv[id] = (s.inv && s.inv[id]) || 0;
+  equip = { helmet: null, chest: null, legs: null, boots: null };
+  if (s.equip && typeof s.equip === 'object') {
+    for (const sl of ARMOR_SLOTS) {
+      const id = s.equip[sl.id];
+      if (id && ITEMS[id] && ITEMS[id].armor && ITEMS[id].armor.slot === sl.id) equip[sl.id] = id;
+    }
+  }
   slotsFromInv();
   swordCrafted = !!s.swordCrafted;
   pickUpgraded = !!s.pickUpgraded;
@@ -9703,15 +9921,29 @@ window.__isle = {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
       bossDefeated: story.bossDefeated, bossHp: story.bossHp,
+      shards: inv.shard,
     };
   },
+  get equip() { return { ...equip }; },
+  get armor() {
+    return {
+      slots: equip, totalDefense: armorDefenseTotal(), reduction: armorReduction(),
+      items: ARMOR_ITEM_IDS.map((id) => ({ id, ...ITEMS[id], armor: { ...ITEMS[id].armor } })),
+      recipes: RECIPES.filter((r) => String(r.id).startsWith('craft_armor_')).map((r) => ({ id: r.id, name: r.name, cost: { ...r.cost }, gives: { ...r.gives }, desc: r.desc })),
+    };
+  },
+  equipArmor,
+  unequipArmor,
+  armorReduction,
+  reviveBossAtAltar,
+  get shardChip() { return shardChip ? { hidden: shardChip.hidden, text: shardChipText ? shardChipText.textContent : '' } : null; },
   get boss() {
     return {
       active: boss.active, cutscene: boss.cutscene, x: boss.x, z: boss.z, yaw: boss.yaw,
       hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
     };
   },
-  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE }; },
+  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, SHARD_BOSS_DROP, SHARD_ZOMBIE_CHANCE }; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
   get storyOpen() { return storyPanelOpen; },
   get storyEndOpen() { return storyEndOpen; },
