@@ -3812,3 +3812,110 @@ body.pc-mc .boss-bar { display: none !important; }
   32% { opacity: 0.6; }
   100% { opacity: 0; }
 }
+
+/* ---------- v6.02：星石碎片 / 4 格装备栏 / 盔甲品质 ---------- */
+.shard-chip {
+  position: absolute;
+  left: calc(12px + var(--s-left));
+  top: calc(128px + var(--s-top));
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(66vw, 270px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(150, 220, 255, 0.36);
+  background: rgba(8, 14, 26, 0.52);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #c9f0ff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+.shard-chip[hidden] { display: none; }
+body.menu-open .shard-chip,
+body.hud-hidden .shard-chip,
+body.pc-mc .shard-chip { display: none !important; }
+
+.bag-sub-equip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+}
+.armor-summary { color: #9fe6ff; font-weight: 800; font-size: 11.5px; letter-spacing: 0; white-space: nowrap; }
+.equip-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.equip-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 7px 4px 6px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.035);
+  color: rgba(255, 255, 255, 0.52);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.equip-slot.has { border-style: solid; color: #fff; background: rgba(255, 255, 255, 0.08); }
+.equip-slot:active { transform: scale(0.97); }
+.equip-ico { font-size: 22px; line-height: 1; }
+.equip-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 700; line-height: 1.15; }
+.equip-def { position: absolute; top: 4px; right: 5px; font-size: 9.5px; font-weight: 800; color: #9fe6ff; }
+
+.bag-cell.q-wood,
+.net-panel .bag-cell.q-wood,
+.hot-slot.q-wood,
+.equip-slot.q-wood {
+  border-color: rgba(196, 143, 88, 0.85);
+  box-shadow: inset 0 0 0 2px rgba(196, 143, 88, 0.72);
+}
+.bag-cell.q-stone,
+.net-panel .bag-cell.q-stone,
+.hot-slot.q-stone,
+.equip-slot.q-stone {
+  border-color: rgba(190, 205, 220, 0.88);
+  box-shadow: inset 0 0 0 2px rgba(190, 205, 220, 0.7);
+}
+.bag-cell.q-star,
+.net-panel .bag-cell.q-star,
+.hot-slot.q-star,
+.equip-slot.q-star {
+  border-color: rgba(120, 220, 255, 0.95);
+  box-shadow: inset 0 0 0 2px rgba(120, 220, 255, 0.78), 0 0 8px rgba(120, 220, 255, 0.2);
+}
+
+.item-q {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.item-q.q-wood { color: #e2b07a; }
+.item-q.q-stone { color: #d6e2ee; }
+.item-q.q-star { color: #8fe6ff; text-shadow: 0 0 6px rgba(120, 220, 255, 0.65); }
