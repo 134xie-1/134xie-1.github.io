@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=6.01">
+  <link rel="stylesheet" href="./style.css?v=6.02">
 </head>
 <body>
   <div id="app">
@@ -45,6 +45,7 @@
     <div id="pvpChip" class="pvp-chip" hidden>⚔ PVP 区</div>
     <div id="resBadge" class="res-badge" hidden>⛏0 · 🪵0 · ✨0</div>
     <button id="storyChip" class="story-chip" type="button" hidden><span class="story-chip-ico">⭐</span><span id="storyChipText">主线</span></button>
+    <div id="shardChip" class="shard-chip" hidden><span id="shardChipText">💠 星石碎片 0/50</span></div>
     <div id="tutHud" class="tut-hud" hidden>
       <div class="tut-head"><span class="tut-kicker">新手教程</span><span id="tutStepNo">1/8</span></div>
       <div class="tut-text"><b class="tut-name">ZDY（星期四）</b><span id="tutText"></span></div>
@@ -174,7 +175,7 @@
       <div class="splash-load"><i></i></div>
       <div class="splash-min-meta">
         <span class="splash-author">作者 134xie</span>
-        <span id="splashVersion" class="splash-version">版本 v6.01</span>
+        <span id="splashVersion" class="splash-version">版本 v6.02</span>
       </div>
     </div>
 
@@ -234,7 +235,7 @@
         </div>
         <div class="bm-footer">
           <div class="bm-footer-left">作者 134xie · 浮空岛</div>
-          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.01</span></div>
+          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.02</span></div>
         </div>
       </div>
 
@@ -333,6 +334,9 @@
       <div class="net-card bag-card">
         <button id="bagCloseBtn" class="net-close" type="button" aria-label="关闭">✕</button>
         <div class="net-title">🎒 背包（32 格 · 每格最多 64 个）</div>
+        <div class="bag-sub bag-sub-equip"><span>🛡 装备栏（4 格）</span><span id="armorSummary" class="armor-summary">总减伤 0%</span></div>
+        <div id="equipGrid" class="equip-grid"></div>
+        <div class="bag-sub">背包物品（点盔甲可直接装备）</div>
         <div class="bag-row">
           <div id="bagGrid" class="bag-grid"></div>
           <button id="bagTrash" class="bag-trash" type="button" aria-label="删除物品">
@@ -343,7 +347,7 @@
         <div id="bagHot" class="bag-grid hot-grid"></div>
         <div class="bag-sub">🛠 小工作台（只能做简单的东西）</div>
         <div id="bagCraftList" class="craft-list bag-craft-list"></div>
-        <div class="net-tip">点物品 → 在背包和快捷栏之间移动；长按物品拖动 → 拖到右边垃圾桶松手直接删除，拖到别的格子可换位置。</div>
+        <div class="net-tip">点物品 → 在背包和快捷栏之间移动；点盔甲 → 直接穿到装备栏，点装备栏 → 脱下；长按物品拖动 → 拖到右边垃圾桶松手直接删除，拖到别的格子可换位置。</div>
       </div>
     </div>
 
@@ -385,6 +389,7 @@
         <h2>星核归位，浮空岛重新亮起来了</h2>
         <p>所有星核都浮在大岛正上方，射出的强光点亮了整片云海，也唤醒了沉睡的星蚀巨兽。</p>
         <p>你击败了星蚀巨兽，浮空岛又恢复了平静。小屋的灯、林间的风、小岛上的桥，都在光里闪闪发亮——岛上的日子还在继续。</p>
+        <p>它掉落了 50 枚星石碎片。攒够 50 枚星石碎片回到浮空灯台，可以让它复活再打一次；拿星石碎片配木料，还能在工作台打造星石甲。</p>
         <div id="storyEndStats" class="story-end-stats"></div>
         <div class="story-end-actions">
           <button id="storyEndStay" class="bm-btn bm-btn-play" type="button">继续在岛上玩</button>
@@ -533,6 +538,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=6.01"></script>
+  <script type="module" src="./main.js?v=6.02"></script>
 </body>
 </html>
