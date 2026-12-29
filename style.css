@@ -3919,3 +3919,138 @@ body.pc-mc .shard-chip { display: none !important; }
 .item-q.q-wood { color: #e2b07a; }
 .item-q.q-stone { color: #d6e2ee; }
 .item-q.q-star { color: #8fe6ff; text-shadow: 0 0 6px rgba(120, 220, 255, 0.65); }
+
+/* ---------- v6.03：横屏适配（按钮不重叠、不被裁掉）+ 星石工具角标 ---------- */
+.tool-chip { position: relative; }
+.tool-chip.star-tool::after {
+  content: '★';
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 10px;
+  line-height: 1;
+  color: #8fe6ff;
+  text-shadow: 0 0 6px rgba(120, 220, 255, 0.85);
+  pointer-events: none;
+}
+@media (orientation: landscape) {
+  .top-right { grid-template-columns: repeat(7, minmax(0, auto)); }
+  .hint { top: calc(62px + var(--s-top)); }
+  .fps-chip { top: calc(62px + var(--s-top)); }
+  .tool-bar {
+    left: 50%;
+    top: auto;
+    bottom: calc(84px + var(--s-bottom));
+    transform: translateX(-50%);
+    flex-direction: row;
+    gap: 6px;
+  }
+  .tool-chip { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
+  .boss-bar { top: calc(62px + var(--s-top)); }
+  .story-end { padding: 10px 14px; }
+  .story-end-card { padding: 10px 14px; }
+  .story-end-card h2 { font-size: 16px; margin: 2px 0 5px; }
+  .story-end-card p { font-size: 11.5px; line-height: 1.45; margin-bottom: 5px; }
+  .story-end-stats { margin: 6px 0 8px; gap: 5px; }
+  .story-end-stats span { padding: 3px 7px; font-size: 10.5px; }
+  .story-end-actions { flex-direction: row; gap: 8px; }
+  .story-end-actions .bm-btn { flex: 1 1 0; min-height: 38px; }
+  .story-end-actions .bm-btn-play { min-height: 38px; font-size: 14px; }
+  .story-end-actions .bm-btn-slim { min-height: 38px; font-size: 13px; }
+  #pausePanel .pause-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+  #pausePanel .pause-title,
+  #pausePanel .pause-sub,
+  #pausePanel .pause-block-fps,
+  #pausePanel .pause-actions { grid-column: 1 / -1; }
+  #pausePanel .pause-sub { margin-top: 0; }
+  #pausePanel .pause-block { padding: 6px 8px 6px; gap: 4px; }
+  #pausePanel .pause-sound-btn { align-self: stretch; height: 34px; }
+  #pausePanel .pause-block .set-chip { height: 32px; font-size: 11.5px; }
+  #pausePanel .pause-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 0; }
+  #pausePanel .pause-actions .bm-btn { min-height: 36px; font-size: 14px; }
+  #pausePanel .pause-actions .bm-btn-slim { min-height: 36px; font-size: 13px; }
+}
+body.landscape .top-right { grid-template-columns: repeat(7, minmax(0, auto)); }
+body.landscape .hint { top: calc(62px + var(--s-top)); }
+body.landscape .fps-chip { top: calc(62px + var(--s-top)); }
+body.landscape .tool-bar {
+  left: 50%;
+  top: auto;
+  bottom: calc(84px + var(--s-bottom));
+  transform: translateX(-50%);
+  flex-direction: row;
+  gap: 6px;
+}
+body.landscape .tool-chip { width: 40px; height: 40px; border-radius: 13px; font-size: 17px; }
+body.landscape .boss-bar { top: calc(62px + var(--s-top)); }
+body.landscape .story-end { padding: 10px 14px; }
+body.landscape .story-end-card { padding: 10px 14px; }
+body.landscape .story-end-card h2 { font-size: 16px; margin: 2px 0 5px; }
+body.landscape .story-end-card p { font-size: 11.5px; line-height: 1.45; margin-bottom: 5px; }
+body.landscape .story-end-stats { margin: 6px 0 8px; gap: 5px; }
+body.landscape .story-end-stats span { padding: 3px 7px; font-size: 10.5px; }
+body.landscape .story-end-actions { flex-direction: row; gap: 8px; }
+body.landscape .story-end-actions .bm-btn { flex: 1 1 0; min-height: 38px; }
+body.landscape .story-end-actions .bm-btn-play { min-height: 38px; font-size: 14px; }
+body.landscape .story-end-actions .bm-btn-slim { min-height: 38px; font-size: 13px; }
+body.landscape #pausePanel .pause-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 6px;
+}
+body.landscape #pausePanel .pause-title,
+body.landscape #pausePanel .pause-sub,
+body.landscape #pausePanel .pause-block-fps,
+body.landscape #pausePanel .pause-actions { grid-column: 1 / -1; }
+body.landscape #pausePanel .pause-sub { margin-top: 0; }
+body.landscape #pausePanel .pause-block { padding: 6px 8px 6px; gap: 4px; }
+body.landscape #pausePanel .pause-sound-btn { align-self: stretch; height: 34px; }
+body.landscape #pausePanel .pause-block .set-chip { height: 32px; font-size: 11.5px; }
+body.landscape #pausePanel .pause-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 0; }
+body.landscape #pausePanel .pause-actions .bm-btn { min-height: 36px; font-size: 14px; }
+body.landscape #pausePanel .pause-actions .bm-btn-slim { min-height: 36px; font-size: 13px; }
+
+@media (orientation: landscape) {
+  .mini-btn.creative-btn {
+    left: calc(12px + var(--s-left));
+    right: auto;
+    top: calc(158px + var(--s-top));
+    width: 40px;
+    height: 40px;
+  }
+  .mini-btn.creative-bag-btn {
+    left: calc(12px + var(--s-left));
+    right: auto;
+    top: calc(204px + var(--s-top));
+    width: 40px;
+    height: 40px;
+  }
+}
+body.landscape .drift-hud { top: calc(116px + var(--s-top)); }
+body.landscape .mini-btn.creative-btn {
+  left: calc(12px + var(--s-left));
+  right: auto;
+  top: calc(158px + var(--s-top));
+  width: 40px;
+  height: 40px;
+}
+body.landscape .mini-btn.creative-bag-btn {
+  left: calc(12px + var(--s-left));
+  right: auto;
+  top: calc(204px + var(--s-top));
+  width: 40px;
+  height: 40px;
+}
+
+@media (orientation: landscape) {
+  .topbar { left: calc(8px + var(--s-left)); right: calc(8px + var(--s-right)); }
+  .stick { left: calc(14px + var(--s-left)); }
+}
+body.landscape .topbar { left: calc(8px + var(--s-left)); right: calc(8px + var(--s-right)); }
+body.landscape .stick { left: calc(14px + var(--s-left)); }
