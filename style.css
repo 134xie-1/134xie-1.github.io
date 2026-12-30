@@ -4166,3 +4166,172 @@ body.pc-mc #bossFx { display: none !important; }
 body.hud-hidden #peerTags { display: none !important; }
 .net-emotes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .net-emotes .emote-btn { flex: 1 1 calc(50% - 4px); min-height: 34px; }
+
+/* ============================================================
+   v6.51：横屏 / 竖屏 HUD 按键统一适配
+   - 顶栏 7 个按钮单排、不再折行
+   - 第一人称按键分区：左下摇杆、左侧工具栏、右下操作键
+   - 电瓶车蓄力缩成漂移按钮外圈细环（隐藏正中大蓄力条）
+   - Boss 血条缩小并停靠左上角，不挡画面正中
+   ============================================================ */
+body.in-boss .hint { display: none !important; }
+#driftHud { display: none !important; }
+.drift-btn { overflow: visible; }
+.drift-btn::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(#ffd76a var(--dp, 0%), rgba(255, 255, 255, 0.16) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+  pointer-events: none;
+}
+.drift-btn.boost::before { background: conic-gradient(#7fe0ff var(--dp, 0%), rgba(255, 255, 255, 0.16) 0); }
+.drift-btn.full::before { background: conic-gradient(#fff3c4 var(--dp, 0%), rgba(255, 255, 255, 0.16) 0); }
+
+/* —— 竖屏（默认） —— */
+.topbar { top: calc(8px + var(--s-top)); left: calc(8px + var(--s-left)); right: calc(8px + var(--s-right)); gap: 4px; }
+.times, .top-right { padding: 3px 2px; gap: 1px; border-radius: 13px; }
+.top-right { grid-template-columns: repeat(7, minmax(0, auto)); }
+.topbar .times { grid-template-columns: repeat(4, minmax(0, auto)); }
+.chip, .mode-btn { min-width: 38px; min-height: 38px; padding: 0 4px; font-size: 11.5px; border-radius: 10px; }
+body.dev-mode .topbar .times { position: absolute; left: 0; right: auto; top: 188px; }
+body.dev-mode .hint { display: none !important; }
+body.in-boss.dev-mode .fps-chip { top: calc(104px + var(--s-top)); left: calc(214px + var(--s-left)); }
+
+.hint { top: calc(56px + var(--s-top)); max-width: 62vw; padding: 6px 11px; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.fps-chip { top: calc(58px + var(--s-top)); left: calc(10px + var(--s-left)); padding: 3px 7px; font-size: 10.5px; }
+.story-chip { top: calc(86px + var(--s-top)); left: calc(10px + var(--s-left)); max-width: min(56vw, 200px); padding: 5px 9px; font-size: 11.5px; }
+.shard-chip { top: calc(118px + var(--s-top)); left: calc(10px + var(--s-left)); max-width: min(64vw, 246px); padding: 4px 8px; font-size: 11px; }
+.flower-badge { left: calc(10px + var(--s-left)); right: auto; top: calc(145px + var(--s-top)); bottom: auto; padding: 4px 9px; font-size: 11.5px; }
+
+.boss-bar { left: calc(10px + var(--s-left)); top: calc(58px + var(--s-top)); transform: none; width: min(196px, 50vw); padding: 4px 8px 5px; border-radius: 10px; }
+.boss-bar-head { margin-bottom: 3px; gap: 4px; font-size: 10.5px; letter-spacing: 0.2px; }
+.boss-name { font-size: 10.5px; }
+#bossHpText { font-size: 10px; }
+.boss-hp { height: 6px; }
+.boss-cast { margin-top: 2px; padding-top: 2px; font-size: 9.5px; line-height: 1.25; }
+body.in-boss .story-chip { top: calc(108px + var(--s-top)); }
+body.in-boss .shard-chip { top: calc(140px + var(--s-top)); }
+body.in-boss .flower-badge { top: calc(167px + var(--s-top)); }
+body.in-boss .fps-chip { left: calc(214px + var(--s-left)); }
+
+.mini-btn { right: calc(10px + var(--s-right)); top: calc(58px + var(--s-top)); width: 40px; height: 40px; font-size: 13px; }
+.bag-btn { right: calc(10px + var(--s-right)); top: calc(102px + var(--s-top)); width: 40px; height: 40px; font-size: 18px; }
+.mini-btn.creative-btn { right: calc(10px + var(--s-right)); left: auto; top: calc(146px + var(--s-top)); width: 40px; height: 40px; }
+.mini-btn.creative-bag-btn { right: calc(10px + var(--s-right)); left: auto; top: calc(190px + var(--s-top)); width: 40px; height: 40px; }
+
+.hot-bar { bottom: calc(6px + var(--s-bottom)); gap: 2px; padding: 3px 4px; border-radius: 12px; max-width: calc(100vw - 12px); }
+.hot-slot { width: clamp(30px, 8.4vw, 36px); height: clamp(30px, 8.4vw, 36px); font-size: clamp(15px, 4.4vw, 18px); border-radius: 8px; }
+.stats-bar { bottom: calc(54px + var(--s-bottom)); gap: 8px; padding: 2px 7px; max-width: calc(100vw - 16px); overflow: hidden; }
+.stat-heart { font-size: 13px; }
+.stat-food { font-size: 11.5px; }
+
+.tool-bar { left: calc(14px + var(--s-left)); bottom: calc(254px + var(--s-bottom)); flex-direction: row; flex-wrap: wrap; width: 94px; gap: 6px; }
+.tool-chip { width: 44px; height: 44px; border-radius: 15px; font-size: 19px; }
+.stick { left: calc(14px + var(--s-left)); bottom: calc(76px + var(--s-bottom)); width: 108px; height: 108px; }
+.stick-knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+.stick-ring { inset: 12px; }
+.interact-btn { bottom: calc(212px + var(--s-bottom)); min-height: 38px; padding: 0 14px; font-size: 13px; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; }
+
+.jump-btn { right: calc(12px + var(--s-right)); bottom: calc(76px + var(--s-bottom)); width: 58px; height: 58px; font-size: 15px; }
+.drift-btn { right: calc(78px + var(--s-right)); bottom: calc(82px + var(--s-bottom)); width: 44px; height: 44px; font-size: 10.5px; letter-spacing: 0; }
+.attack-btn { right: calc(12px + var(--s-right)); bottom: calc(142px + var(--s-bottom)); width: 64px; height: 64px; }
+.attack-btn .atk-ico { font-size: 20px; }
+.attack-btn .atk-label { font-size: 10px; letter-spacing: 0.5px; }
+.place-btn { right: calc(84px + var(--s-right)); bottom: calc(142px + var(--s-bottom)); width: 62px; height: 62px; }
+.place-btn .atk-ico { font-size: 20px; }
+.place-btn .atk-label { font-size: 10px; letter-spacing: 0.5px; }
+
+@media (orientation: landscape) {
+  .topbar { top: 6px; left: calc(8px + var(--s-left)); right: calc(8px + var(--s-right)); gap: 6px; }
+  body.dev-mode .topbar .times { position: static; left: auto; top: auto; }
+  .hint { top: calc(110px + var(--s-top)); max-width: 56vw; padding: 5px 10px; font-size: 11px; }
+  .fps-chip { top: calc(54px + var(--s-top)); left: 50%; transform: translateX(-50%); }
+  .story-chip { top: calc(54px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(48vw, 260px); padding: 5px 9px; font-size: 11px; }
+  .shard-chip { top: calc(86px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(52vw, 300px); padding: 4px 8px; font-size: 10.5px; }
+  .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); padding: 4px 9px; font-size: 11px; }
+  .boss-bar { left: calc(12px + var(--s-left)); top: calc(54px + var(--s-top)); width: min(196px, 26vw); padding: 4px 8px 5px; }
+  body.in-boss .story-chip { top: calc(100px + var(--s-top)); }
+  body.in-boss .shard-chip { top: calc(132px + var(--s-top)); }
+  body.in-boss .flower-badge { top: calc(158px + var(--s-top)); }
+  body.in-boss .fps-chip { left: 50%; }
+  .mini-btn { right: calc(12px + var(--s-right)); top: calc(52px + var(--s-top)); width: 38px; height: 38px; font-size: 12.5px; }
+  .bag-btn { right: calc(12px + var(--s-right)); top: calc(94px + var(--s-top)); width: 38px; height: 38px; font-size: 17px; }
+  .mini-btn.creative-btn { left: calc(12px + var(--s-left)); right: auto; top: calc(178px + var(--s-top)); width: 38px; height: 38px; }
+  .mini-btn.creative-bag-btn { left: calc(56px + var(--s-left)); right: auto; top: calc(178px + var(--s-top)); width: 38px; height: 38px; }
+  .hot-bar { bottom: calc(6px + var(--s-bottom)); gap: 2px; padding: 3px 4px; }
+  .hot-slot { width: 34px; height: 34px; font-size: 17px; border-radius: 8px; }
+  .stats-bar { bottom: calc(52px + var(--s-bottom)); gap: 8px; padding: 2px 7px; }
+  .tool-bar { left: 50%; top: auto; bottom: calc(82px + var(--s-bottom)); transform: translateX(-50%); flex-direction: row; flex-wrap: nowrap; width: auto; gap: 5px; }
+  .tool-chip { width: 36px; height: 36px; border-radius: 12px; font-size: 17px; }
+  .interact-btn { bottom: calc(124px + var(--s-bottom)); min-height: 34px; padding: 0 14px; font-size: 12.5px; max-width: 46vw; }
+  .jump-btn { right: calc(14px + var(--s-right)); bottom: calc(58px + var(--s-bottom)); width: 54px; height: 54px; font-size: 14px; }
+  .drift-btn { right: calc(76px + var(--s-right)); bottom: calc(62px + var(--s-bottom)); width: 42px; height: 42px; font-size: 10px; }
+  .attack-btn { right: calc(14px + var(--s-right)); bottom: calc(120px + var(--s-bottom)); width: 58px; height: 58px; }
+  .attack-btn .atk-ico { font-size: 18px; }
+  .attack-btn .atk-label { font-size: 9.5px; }
+  .place-btn { right: calc(78px + var(--s-right)); bottom: calc(120px + var(--s-bottom)); width: 56px; height: 56px; }
+  .place-btn .atk-ico { font-size: 18px; }
+  .place-btn .atk-label { font-size: 9.5px; }
+  .stick { left: calc(14px + var(--s-left)); bottom: calc(58px + var(--s-bottom)); width: 100px; height: 100px; }
+  .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .stick-ring { inset: 11px; }
+}
+
+body.landscape .topbar { top: 6px; left: calc(8px + var(--s-left)); right: calc(8px + var(--s-right)); gap: 6px; }
+body.landscape.dev-mode .topbar .times { position: static; left: auto; top: auto; }
+body.landscape .hint { top: calc(110px + var(--s-top)); max-width: 56vw; padding: 5px 10px; font-size: 11px; }
+body.landscape .fps-chip { top: calc(54px + var(--s-top)); left: 50%; transform: translateX(-50%); }
+body.landscape .story-chip { top: calc(54px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(48vw, 260px); padding: 5px 9px; font-size: 11px; }
+body.landscape .shard-chip { top: calc(86px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(52vw, 300px); padding: 4px 8px; font-size: 10.5px; }
+body.landscape .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); padding: 4px 9px; font-size: 11px; }
+body.landscape .boss-bar { left: calc(12px + var(--s-left)); top: calc(54px + var(--s-top)); width: min(196px, 26vw); padding: 4px 8px 5px; }
+body.landscape.in-boss .story-chip { top: calc(100px + var(--s-top)); }
+body.landscape.in-boss .shard-chip { top: calc(132px + var(--s-top)); }
+body.landscape.in-boss .flower-badge { top: calc(158px + var(--s-top)); }
+body.landscape.in-boss .fps-chip { left: 50%; }
+body.landscape .mini-btn { right: calc(12px + var(--s-right)); top: calc(52px + var(--s-top)); width: 38px; height: 38px; font-size: 12.5px; }
+body.landscape .bag-btn { right: calc(12px + var(--s-right)); top: calc(94px + var(--s-top)); width: 38px; height: 38px; font-size: 17px; }
+body.landscape .mini-btn.creative-btn { left: calc(12px + var(--s-left)); right: auto; top: calc(178px + var(--s-top)); width: 38px; height: 38px; }
+body.landscape .mini-btn.creative-bag-btn { left: calc(56px + var(--s-left)); right: auto; top: calc(178px + var(--s-top)); width: 38px; height: 38px; }
+body.landscape .hot-bar { bottom: calc(6px + var(--s-bottom)); gap: 2px; padding: 3px 4px; }
+body.landscape .hot-slot { width: 34px; height: 34px; font-size: 17px; border-radius: 8px; }
+body.landscape .stats-bar { bottom: calc(52px + var(--s-bottom)); gap: 8px; padding: 2px 7px; }
+body.landscape .tool-bar { left: 50%; top: auto; bottom: calc(82px + var(--s-bottom)); transform: translateX(-50%); flex-direction: row; flex-wrap: nowrap; width: auto; gap: 5px; }
+body.landscape .tool-chip { width: 36px; height: 36px; border-radius: 12px; font-size: 17px; }
+body.landscape .interact-btn { bottom: calc(124px + var(--s-bottom)); min-height: 34px; padding: 0 14px; font-size: 12.5px; max-width: 46vw; }
+body.landscape .jump-btn { right: calc(14px + var(--s-right)); bottom: calc(58px + var(--s-bottom)); width: 54px; height: 54px; font-size: 14px; }
+body.landscape .drift-btn { right: calc(76px + var(--s-right)); bottom: calc(62px + var(--s-bottom)); width: 42px; height: 42px; font-size: 10px; }
+body.landscape .attack-btn { right: calc(14px + var(--s-right)); bottom: calc(120px + var(--s-bottom)); width: 58px; height: 58px; }
+body.landscape .attack-btn .atk-ico { font-size: 18px; }
+body.landscape .attack-btn .atk-label { font-size: 9.5px; }
+body.landscape .place-btn { right: calc(78px + var(--s-right)); bottom: calc(120px + var(--s-bottom)); width: 56px; height: 56px; }
+body.landscape .place-btn .atk-ico { font-size: 18px; }
+body.landscape .place-btn .atk-label { font-size: 9.5px; }
+body.landscape .stick { left: calc(14px + var(--s-left)); bottom: calc(58px + var(--s-bottom)); width: 100px; height: 100px; }
+body.landscape .stick-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+body.landscape .stick-ring { inset: 11px; }
+
+
+/* —— 小屏竖屏（高度 ≤ 700）额外收紧，避免左上提示与摇杆 / 工具栏相撞 —— */
+@media (orientation: portrait) and (max-height: 700px) {
+  body:not(.landscape) .tool-bar { bottom: calc(236px + var(--s-bottom)); width: 81px; gap: 5px; }
+  body:not(.landscape) .tool-chip { width: 38px; height: 38px; border-radius: 13px; font-size: 17px; }
+  body:not(.landscape) .stick { bottom: calc(70px + var(--s-bottom)); width: 100px; height: 100px; }
+  body:not(.landscape) .stick-knob { width: 42px; height: 42px; margin: -21px 0 0 -21px; }
+  body:not(.landscape) .stick-ring { inset: 11px; }
+  body:not(.landscape) .jump-btn { right: calc(12px + var(--s-right)); bottom: calc(70px + var(--s-bottom)); width: 54px; height: 54px; font-size: 14px; }
+  body:not(.landscape) .drift-btn { right: calc(72px + var(--s-right)); bottom: calc(76px + var(--s-bottom)); width: 40px; height: 40px; font-size: 10px; }
+  body:not(.landscape) .attack-btn { right: calc(12px + var(--s-right)); bottom: calc(136px + var(--s-bottom)); width: 58px; height: 58px; }
+  body:not(.landscape) .place-btn { right: calc(78px + var(--s-right)); bottom: calc(136px + var(--s-bottom)); width: 54px; height: 54px; }
+  body:not(.landscape) .interact-btn { bottom: calc(196px + var(--s-bottom)); min-height: 36px; font-size: 12.5px; max-width: 52vw; }
+}
+
+/* —— 超矮横屏（高度 ≤ 345）摇杆再小一点，给左上提示条让位 —— */
+@media (orientation: landscape) and (max-height: 345px) {
+  .stick { bottom: calc(50px + var(--s-bottom)); width: 86px; height: 86px; }
+  .stick-knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+  .stick-ring { inset: 9px; }
+}
