@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.5';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.5';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.51';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.51';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2805,6 +2805,9 @@ function bossScreenFx(kind) {
   if (kind) bossFxEl.classList.add(kind);
 }
 function bossBarSync() {
+  // 进入蚀星维度 / 火云维度时给 body 挂 in-boss，CSS 用来把 Boss 血条、主线条排到左上角不挡中间
+  const inBoss = state.world === 'isle' && (state.dim === 1 || state.dim === 2) && !tutorial.active && !pcMc;
+  if (document.body.classList.contains('in-boss') !== inBoss) document.body.classList.toggle('in-boss', inBoss);
   if (!bossBarEl) return;
   const show = boss.active && (state.dim === 1 || state.dim === 2) && !tutorial.active && state.world === 'isle' && !pcMc && !storyEndOpen;
   if (bossBarEl.hidden !== !show) bossBarEl.hidden = !show;
@@ -4176,7 +4179,6 @@ function syncDriftUI() {
     const on = boosting;
     if (boostFx.classList.contains('on') !== on) boostFx.classList.toggle('on', on);
   }
-  if (!driftHud) return;
   let show = false, mode = '', pct = 0, text = '';
   if (boosting) {
     show = true; mode = 'boost';
@@ -4189,6 +4191,9 @@ function syncDriftUI() {
   } else if (riding) {
     show = true; mode = 'idle'; pct = 0; text = '漂移蓄力 · 按住「漂移」';
   }
+  // 蓄力进度改成漂移按钮外圈的细环（不再在屏幕正中显示大蓄力条）
+  if (driftBtn) driftBtn.style.setProperty('--dp', (show ? pct : 0) + '%');
+  if (!driftHud) return;
   if (driftHud.hidden === show) driftHud.hidden = !show;
   const key = mode + ':' + pct;
   if (show && key !== driftHudKey) {
