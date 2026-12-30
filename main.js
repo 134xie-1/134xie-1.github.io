@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.06';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.06';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.1';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.1';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -66,7 +66,9 @@ const tutNameTag = document.getElementById('tutNameTag');
 const bossBarEl = document.getElementById('bossBar');
 const bossHpText = document.getElementById('bossHpText');
 const bossHpFill = document.getElementById('bossHpFill');
+const bossCastEl = document.getElementById('bossCast');
 const summonFlashEl = document.getElementById('summonFlash');
+const bossFxEl = document.getElementById('bossFx');
 const hurtFlashEl = document.getElementById('hurtFlash');
 const toolChips = [...document.querySelectorAll('.tool-chip')];
 
@@ -2430,11 +2432,25 @@ const STORY_MAIN_CORE = { x: 4.2, z: 2.4 }; // 大岛上的那一枚星核
 const CORE_RING = { x: 0.3, z: -0.1, y: 5.2, r: 1.5 }; // 所有星核归位后浮在正岛上空的位置
 const BOSS_NAME = '星蚀巨兽';
 const BOSS_MAX_HP = 2000;
-const BOSS_DMG = 10;
+const BOSS_DMG = 10;          // 普通攻击伤害
 const BOSS_SPEED = 0.82;
-const BOSS_ATK_CD = 1.8;
-const BOSS_RANGE = 1.9;
-const BOSS_SPAWN = { x: 3.4, z: 3.2 };
+const BOSS_ATK_CD = 1.0;      // 普通攻击冷却 1 秒
+const BOSS_RANGE = 2.1;
+const BOSS_DMG_METEOR = 15;   // 陨石砸击
+const BOSS_DMG_CHARGE = 15;   // 横冲直撞
+const BOSS_DMG_SMASH = 20;    // 野蛮爆砸
+const BOSS_CD_METEOR = 8;
+const BOSS_CD_CHARGE = 10;
+const BOSS_CD_SMASH = 14;
+const BOSS_SKILL_GAP = 1.25;
+// 第二维度（蚀星维度 / Boss 战场）：独立坐标，远离主岛
+const ARENA_C = { x: 150, z: 150 };
+const ARENA_R = 9.2;
+const ARENA_Y = 8.0;
+const ARENA_SPAWN = { x: ARENA_C.x, z: ARENA_C.z + 6.0, yaw: 0 };
+const ARENA_STELE = { x: ARENA_C.x + 1.9, z: ARENA_C.z + 6.1 };
+const WARP_STELE = { x: 0.08, z: 1.95 }; // 主岛复活点旁的传送石碑
+const BOSS_SPAWN = { x: ARENA_C.x, z: ARENA_C.z - 2.4 };
 const STORY_INTRO = '传说浮空岛的每一座岛上，都藏着一枚星核。某天夜里，星核从浮空灯里飞了出来，散落在所有岛上。把星核全部找回来、点亮浮空灯——但要小心，那道强光会唤醒沉睡的巨兽……';
 function defaultStory() {
   return { ch: 0, cores: [], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false, bossDefeated: false, bossHp: BOSS_MAX_HP };
@@ -2443,9 +2459,13 @@ let story = defaultStory();
 const boss = {
   active: false, cutscene: -1, x: BOSS_SPAWN.x, z: BOSS_SPAWN.z, yaw: 0,
   hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP, atkCd: 0, hurt: 0, atkAnim: 0, anim: 0, spawnT: 0,
+  cdMeteor: 0, cdCharge: 0, cdSmash: 0, skillGap: 0,
+  action: null, glow: 0,
 };
 let bossBarKey = '';
 let bossCutFlash = false;
+const bossFx = []; // Boss 技能特效（环、火花、陨石、裂纹、刀光等）
+let bossCastKey = '';
 let storyChipKey = '';
 let shardChipKey = '';
 let storyPanelOpen = false;
@@ -2479,7 +2499,7 @@ const STORY_CHAPTERS = [
     hint: '浮空灯台就在小屋右侧的空地上，走近点「放上星核，点亮浮空灯」。它会放出强光并召唤出……',
     check: () => !!story.beacon, reward: null },
   { id: 'boss', icon: '👾', title: '击败星蚀巨兽', goal: '击败被强光唤醒的 Boss（生命 2000 · 伤害 10）',
-    hint: '它每一下会打掉 10 点生命。吃食物可以回血，用木剑蓄力打它更疼；被击倒会回到出生点。',
+    hint: '在蚀星维度里它会用普通攻击（10）、陨石砸击（15）、横冲直撞（15）、野蛮爆砸（20）；被击倒会回主岛复活点，点石碑传送回去。',
     check: () => !!story.bossDefeated, reward: null },
 ];
 
@@ -2679,12 +2699,32 @@ function reviveBossAtAltar() {
   startBossSummon();
 }
 
-/* ---------- Boss「星蚀巨兽」：2000 血、每下 10 点伤害 ---------- */
+/* ---------- Boss「星蚀巨兽」：第二维度 + 4 种攻击（普通 / 陨石砸击 / 横冲直撞 / 野蛮爆砸） ---------- */
+function inArena(x, z) {
+  return state.world === 'isle' && state.dim === 1 && Math.hypot(x - ARENA_C.x, z - ARENA_C.z) <= ARENA_R;
+}
+function arenaClampOk(x, z) {
+  return Math.hypot(x - ARENA_C.x, z - ARENA_C.z) < ARENA_R - 1.35;
+}
+function setBossCast(text) {
+  if (!bossCastEl) return;
+  const s = text || '';
+  if (bossCastKey === s) return;
+  bossCastKey = s;
+  if (s) { bossCastEl.textContent = s; bossCastEl.hidden = false; }
+  else bossCastEl.hidden = true;
+}
+function bossScreenFx(kind) {
+  if (!bossFxEl) return;
+  bossFxEl.classList.remove('meteor', 'smash', 'charge', 'warn');
+  void bossFxEl.offsetWidth;
+  if (kind) bossFxEl.classList.add(kind);
+}
 function bossBarSync() {
   if (!bossBarEl) return;
-  const show = boss.active && !tutorial.active && state.world === 'isle' && !pcMc && !storyEndOpen;
+  const show = boss.active && state.dim === 1 && !tutorial.active && state.world === 'isle' && !pcMc && !storyEndOpen;
   if (bossBarEl.hidden !== !show) bossBarEl.hidden = !show;
-  if (!show) return;
+  if (!show) { if (bossCastKey) setBossCast(''); return; }
   const hp = Math.max(0, Math.min(boss.maxHp, Math.round(boss.hp)));
   const key = hp + '/' + boss.maxHp;
   if (key !== bossBarKey) {
@@ -2699,13 +2739,315 @@ function playSummonFlash() {
   void summonFlashEl.offsetWidth;
   summonFlashEl.classList.add('go');
 }
+
+/* ---------- Boss 特效与攻击辅助 ---------- */
+function bossRing(x, z, r0, r1, life, mesh, alpha, yOff) {
+  bossFx.push({ kind: 'ring', x, z, y: ARENA_Y + (yOff == null ? 0.04 : yOff), r0, r1, life, max: life, mesh: mesh || 'purple', alpha: alpha == null ? 0.85 : alpha });
+}
+function bossSparkBurst(x, y, z, opts) {
+  opts = opts || {};
+  const n = opts.count || 12;
+  const meshes = opts.meshes || ['orange', 'pink'];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = (opts.speed || 2.8) * (0.35 + Math.random() * 0.8);
+    const life = (opts.life || 0.55) * (0.7 + Math.random() * 0.65);
+    bossFx.push({
+      kind: 'spark', x: x + (Math.random() - 0.5) * 0.15, y: y + (Math.random() - 0.5) * 0.15, z: z + (Math.random() - 0.5) * 0.15,
+      vx: Math.cos(a) * sp, vy: (opts.up == null ? 1.4 : opts.up) * (0.35 + Math.random()),
+      vz: Math.sin(a) * sp, life, max: life,
+      size: (opts.size || 0.11) * (0.6 + Math.random() * 0.85),
+      mesh: meshes[Math.floor(Math.random() * meshes.length)],
+      grav: opts.grav == null ? 5.4 : opts.grav, drag: opts.drag == null ? 0.7 : opts.drag,
+    });
+  }
+}
+function bossDustBurst(x, z, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.5;
+    const life = 0.55 + Math.random() * 0.55;
+    driftPuffs.push({
+      x: x + Math.cos(a) * rr, y: ARENA_Y + 0.12 + Math.random() * 0.3, z: z + Math.sin(a) * rr,
+      life, max: life, s: 0.11 + Math.random() * 0.13, rot: Math.random() * 6.28,
+    });
+  }
+}
+function bossSlashFx(dirAng, mesh, scale) {
+  const d = Math.sin(dirAng), dz = Math.cos(dirAng);
+  bossFx.push({
+    kind: 'slash', x: boss.x + d * 1.0, z: boss.z + dz * 1.0, y: ARENA_Y + 0.74,
+    yaw: dirAng, tilt: (Math.random() - 0.5) * 1.15, life: 0.3, max: 0.3, mesh: mesh || 'pink', scale: scale || 1.1,
+  });
+}
+function bossFacePlayer() {
+  const dx = player.x - boss.x, dz = player.z - boss.z;
+  if (Math.hypot(dx, dz) > 0.001) boss.yaw = Math.atan2(dx, -dz);
+}
+function bossCanFightPlayer() {
+  return state.world === 'isle' && state.dim === 1 && state.mode === 'first' && !inHouse() && inArena(player.x, player.z);
+}
+function bossHitPlayer(dmg) {
+  if (!bossCanFightPlayer()) return false;
+  pvpTakeHit(dmg, BOSS_NAME);
+  return true;
+}
+function resetBossCooldowns(fast) {
+  boss.action = null;
+  boss.atkAnim = 0;
+  boss.glow = 0;
+  boss.atkCd = 1.3;
+  boss.cdMeteor = fast ? 2.6 : 3.2;
+  boss.cdCharge = fast ? 4.0 : 5.0;
+  boss.cdSmash = fast ? 4.4 : 5.2;
+  boss.skillGap = fast ? 0.8 : 1.0;
+  setBossCast('');
+}
+function enterArenaForFight(showToast) {
+  state.dim = 1;
+  boss.action = null;
+  bossFx.length = 0;
+  setBossCast('');
+  boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
+  if (state.mode !== 'first') setMode('first');
+  player.x = ARENA_SPAWN.x; player.z = ARENA_SPAWN.z; player.yaw = ARENA_SPAWN.yaw; player.pitch = 0.06;
+  player.jumpY = 0; player.velY = 0; player.grounded = true; player.swimming = false; player.swimmingPrev = false;
+  player.ground = groundAt(player.x, player.z);
+  playSummonFlash();
+  pvp.shake = Math.max(pvp.shake, 0.25);
+  if (showToast) toast('🌌 你被传送到第二维度 · 蚀星维度！' + BOSS_NAME + ' 就在这里');
+}
+function leaveArenaToMain(opts) {
+  opts = opts || {};
+  if (state.dim !== 1) return;
+  state.dim = 0;
+  boss.action = null;
+  bossFx.length = 0;
+  setBossCast('');
+  if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
+  if (boss.active) {
+    resetBossCooldowns(true);
+    boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+  }
+  if (state.mode !== 'first') setMode('first');
+  player.x = SPAWN.x; player.z = SPAWN.z; player.yaw = SPAWN.yaw; player.pitch = 0.07;
+  player.jumpY = 0; player.velY = 0; player.grounded = true; player.swimming = false; player.swimmingPrev = false;
+  player.ground = groundAt(player.x, player.z);
+  bossBarSync();
+  if (opts.flash) { playSummonFlash(); pvp.shake = Math.max(pvp.shake, 0.18); }
+  if (opts.toast) toast(opts.toast);
+}
+function warpToArena() {
+  if (state.world !== 'isle' || state.dim === 1) return;
+  if (!story.beacon || story.bossDefeated || boss.cutscene >= 0) return;
+  if (!boss.active) {
+    syncBossFromStory();
+    if (!boss.active) return;
+  }
+  enterArenaForFight(true);
+  resetBossCooldowns(true);
+  sfx('beacon');
+}
+function startBossMeteor() {
+  bossFacePlayer();
+  boss.cdMeteor = BOSS_CD_METEOR;
+  const targets = [];
+  const addTarget = (x, z, delay) => {
+    const dx = x - ARENA_C.x, dz = z - ARENA_C.z;
+    const rr = Math.hypot(dx, dz);
+    if (rr > ARENA_R - 1.05) { x = ARENA_C.x + (dx / rr) * (ARENA_R - 1.05); z = ARENA_C.z + (dz / rr) * (ARENA_R - 1.05); }
+    targets.push({ x, z, delay, fall: 0.52, launched: false });
+  };
+  addTarget(player.x, player.z, 0.86);
+  for (let k = 0; k < 4; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 2; // 四个方向均匀散开
+    addTarget(player.x + Math.cos(a) * 1.95, player.z + Math.sin(a) * 1.95, 0.92 + k * 0.06);
+  }
+  boss.action = { type: 'meteor', t: 0, dur: 2.08, hit: false, targets };
+  sfx('bossMeteorCast');
+  bossScreenFx('warn');
+  setBossCast('☄️ 陨石砸击');
+  pvp.shake = Math.max(pvp.shake, 0.14);
+}
+function startBossCharge(d) {
+  bossFacePlayer();
+  const dx = player.x - boss.x, dz = player.z - boss.z;
+  const dirx = dx / d, dirz = dz / d;
+  boss.yaw = Math.atan2(dirx, -dirz);
+  boss.cdCharge = BOSS_CD_CHARGE;
+  boss.action = { type: 'charge', phase: 'wind', t: 0, wind: 0.62, dirx, dirz, dist: 0, maxDist: 5.6, speed: 9.5, hit: false, recover: 0.5, trail: 0 };
+  sfx('bossCharge');
+  bossScreenFx('warn');
+  setBossCast('💥 横冲直撞');
+  pvp.shake = Math.max(pvp.shake, 0.16);
+  bossRing(boss.x, boss.z, 0.4, 2.2, 0.45, 'orange', 0.75, 0.05);
+}
+function startBossSmash() {
+  bossFacePlayer();
+  boss.cdSmash = BOSS_CD_SMASH;
+  boss.action = { type: 'smash', phase: 'wind', t: 0, wind: 0.86, radius: 3.4, hit: false, recover: 0.58 };
+  sfx('bossSmashWind');
+  bossScreenFx('warn');
+  setBossCast('🌋 野蛮爆砸');
+  pvp.shake = Math.max(pvp.shake, 0.14);
+}
+function bossFxTick(dt) {
+  for (let i = bossFx.length - 1; i >= 0; i--) {
+    const f = bossFx[i];
+    if (f.kind === 'spark') {
+      f.life -= dt;
+      f.vy -= (f.grav == null ? 5.4 : f.grav) * dt;
+      const drag = Math.max(0, 1 - (f.drag == null ? 0.7 : f.drag) * dt);
+      f.vx *= drag; f.vz *= drag;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+      if (f.y < ARENA_Y + 0.04) { f.y = ARENA_Y + 0.04; f.vy *= -0.32; f.vx *= 0.6; f.vz *= 0.6; }
+      if (f.life <= 0) bossFx.splice(i, 1);
+    } else if (f.kind === 'meteor') {
+      f.t += dt;
+      if (f.t < f.fall) {
+        f.trailT = (f.trailT || 0) + dt;
+        if (f.trailT >= 0.045) {
+          f.trailT = 0;
+          const p = f.t / f.fall;
+          const my = ARENA_Y + f.y0 + (f.y1 - f.y0) * p;
+          bossSparkBurst(f.tx + (Math.random() - 0.5) * 0.35, my + (Math.random() - 0.5) * 0.35, f.tz + (Math.random() - 0.5) * 0.35, {
+            count: 1, meshes: ['orange', 'pink', 'white'], speed: 0.45, up: 0.55, size: 0.075, life: 0.26, grav: -0.15, drag: 0.2,
+          });
+        }
+      } else if (!f.impacted) {
+        f.impacted = true;
+        bossScreenFx('meteor');
+        pvp.shake = Math.max(pvp.shake, 0.24);
+        sfx('bossMeteorHit');
+        bossRing(f.tx, f.tz, 0.3, f.r * 1.3, 0.45, 'orange', 0.92, 0.05);
+        bossRing(f.tx, f.tz, 0.2, f.r * 0.85, 0.34, 'pink', 0.82, 0.07);
+        bossFx.push({ kind: 'crack', x: f.tx, z: f.tz, y: ARENA_Y + 0.025, r: f.r * 0.92, rot: Math.random() * 6.28, life: 2.8, max: 2.8 });
+        bossSparkBurst(f.tx, ARENA_Y + 0.35, f.tz, { count: 16, meshes: ['orange', 'pink', 'white', 'red'], speed: 3.3, up: 2.6, size: 0.12, life: 0.62 });
+        bossDustBurst(f.tx, f.tz, 4);
+        bossFx.push({ kind: 'pillar', x: f.tx, z: f.tz, y: ARENA_Y + 0.02, mesh: 'orange', scale: 1.25, yScale: 1.9, life: 0.26, max: 0.26, alpha: 0.4 });
+        const grp = f.group;
+        if (grp && !grp.hit && bossCanFightPlayer()) {
+          if (Math.hypot(player.x - f.tx, player.z - f.tz) < f.r) {
+            grp.hit = true;
+            bossHitPlayer(BOSS_DMG_METEOR);
+          }
+        }
+      } else if (f.t > f.fall + 0.25) {
+        bossFx.splice(i, 1);
+      }
+    } else {
+      f.life -= dt;
+      if (f.life <= 0) bossFx.splice(i, 1);
+    }
+  }
+}
+function bossActionTick(dtc, d) {
+  const a = boss.action;
+  if (!a) return;
+  a.t += dtc;
+  if (a.type === 'meteor') {
+    bossFacePlayer();
+    if (Math.random() < dtc * 18) {
+      bossSparkBurst(boss.x + (Math.random() - 0.5) * 1.3, ARENA_Y + 0.4 + Math.random() * 1.7, boss.z + (Math.random() - 0.5) * 1.3, {
+        count: 1, meshes: ['purple', 'pink', 'orange'], speed: 0.55, up: 1.0, size: 0.075, life: 0.42,
+      });
+    }
+    for (const tg of a.targets) {
+      if (!tg.launched && a.t >= tg.delay) {
+        tg.launched = true;
+        bossFx.push({ kind: 'meteor', tx: tg.x, tz: tg.z, r: 1.15, t: 0, fall: tg.fall, y0: 14, y1: 0.55, group: a, trailT: 0, impacted: false });
+        sfx('bossMeteorFall');
+      }
+    }
+    if (a.t >= a.dur) { boss.action = null; boss.skillGap = BOSS_SKILL_GAP; setBossCast(''); }
+  } else if (a.type === 'charge') {
+    if (a.phase === 'wind') {
+      boss.yaw = Math.atan2(a.dirx, -a.dirz);
+      if (Math.random() < dtc * 24) {
+        bossSparkBurst(boss.x + (Math.random() - 0.5) * 1.1, ARENA_Y + 0.35 + Math.random() * 1.7, boss.z + (Math.random() - 0.5) * 1.1, {
+          count: 1, meshes: ['purple', 'pink', 'cyan'], speed: 0.8, up: 1.0, size: 0.07, life: 0.34,
+        });
+      }
+      if (a.t >= a.wind) {
+        a.phase = 'dash'; a.t = 0;
+        sfx('bossCharge');
+        pvp.shake = Math.max(pvp.shake, 0.16);
+      }
+    } else if (a.phase === 'dash') {
+      const step = Math.min(a.speed * dtc, Math.max(0, a.maxDist - a.dist));
+      const nx = boss.x + a.dirx * step, nz = boss.z + a.dirz * step;
+      let hitWall = false;
+      if (!arenaClampOk(nx, nz)) hitWall = true;
+      else { boss.x = nx; boss.z = nz; a.dist += step; }
+      a.trail += dtc;
+      if (a.trail >= 0.035) {
+        a.trail = 0;
+        bossDustBurst(boss.x + (Math.random() - 0.5) * 0.5, boss.z + (Math.random() - 0.5) * 0.5, 1);
+        bossSparkBurst(boss.x, ARENA_Y + 0.35 + Math.random() * 1.1, boss.z, { count: 2, meshes: ['pink', 'purple', 'orange'], speed: 1.1, up: 1.1, size: 0.08, life: 0.34 });
+      }
+      const pd = Math.hypot(player.x - boss.x, player.z - boss.z);
+      if (!a.hit && bossCanFightPlayer() && pd < 1.15) {
+        a.hit = true;
+        bossHitPlayer(BOSS_DMG_CHARGE);
+        bossScreenFx('charge');
+        pvp.shake = Math.max(pvp.shake, 0.28);
+        sfx('bossChargeHit');
+        bossRing(boss.x, boss.z, 0.4, 2.7, 0.45, 'orange', 0.92, 0.06);
+        bossSparkBurst(player.x, ARENA_Y + 0.9, player.z, { count: 14, meshes: ['orange', 'red', 'white', 'pink'], speed: 3.0, up: 1.8, size: 0.11, life: 0.52 });
+        a.phase = 'recover'; a.t = 0;
+      } else if (hitWall || a.dist >= a.maxDist - 0.001 || a.t >= 0.8) {
+        if (hitWall || a.dist >= a.maxDist - 0.001) {
+          bossDustBurst(boss.x, boss.z, 5);
+          bossRing(boss.x, boss.z, 0.3, 1.9, 0.4, 'orange', 0.72, 0.05);
+          pvp.shake = Math.max(pvp.shake, 0.18);
+        }
+        a.phase = 'recover'; a.t = 0;
+      }
+    } else if (a.t >= a.recover) {
+      boss.action = null; boss.skillGap = BOSS_SKILL_GAP; setBossCast('');
+    }
+  } else if (a.type === 'smash') {
+    if (a.phase === 'wind') {
+      bossFacePlayer();
+      if (Math.random() < dtc * 24) {
+        bossSparkBurst(boss.x + (Math.random() - 0.5) * 1.9, ARENA_Y + 0.15 + Math.random() * 1.9, boss.z + (Math.random() - 0.5) * 1.9, {
+          count: 1, meshes: ['orange', 'purple', 'pink'], speed: 0.7, up: 1.4, size: 0.075, life: 0.44,
+        });
+      }
+      if (a.t >= a.wind) {
+        a.phase = 'recover'; a.t = 0;
+        pvp.shake = 0.32;
+        bossScreenFx('smash');
+        sfx('bossSmashHit');
+        bossRing(boss.x, boss.z, 0.5, a.radius * 1.16, 0.56, 'orange', 0.95, 0.05);
+        bossRing(boss.x, boss.z, 0.3, a.radius * 0.9, 0.43, 'red', 0.85, 0.07);
+        bossRing(boss.x, boss.z, 0.2, a.radius * 0.62, 0.33, 'pink', 0.82, 0.09);
+        bossFx.push({ kind: 'crack', x: boss.x, z: boss.z, y: ARENA_Y + 0.025, r: a.radius * 0.64, rot: Math.random() * 6.28, life: 3.2, max: 3.2 });
+        bossSparkBurst(boss.x, ARENA_Y + 0.4, boss.z, { count: 30, meshes: ['orange', 'red', 'pink', 'white'], speed: 4.6, up: 2.5, size: 0.16, life: 0.78 });
+        bossDustBurst(boss.x, boss.z, 6);
+        bossFx.push({ kind: 'pillar', x: boss.x, z: boss.z, y: ARENA_Y + 0.02, mesh: 'orange', scale: 2.1, yScale: 2.1, life: 0.32, max: 0.32, alpha: 0.42 });
+        if (!a.hit && bossCanFightPlayer()) {
+          if (Math.hypot(player.x - boss.x, player.z - boss.z) < a.radius) {
+            a.hit = true;
+            bossHitPlayer(BOSS_DMG_SMASH);
+          }
+        }
+      }
+    } else if (a.t >= a.recover) {
+      boss.action = null; boss.skillGap = BOSS_SKILL_GAP; setBossCast('');
+    }
+  }
+}
 function startBossSummon() {
   boss.cutscene = 0;
   boss.active = false;
   boss.hp = BOSS_MAX_HP;
   boss.maxHp = BOSS_MAX_HP;
   boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
-  boss.atkCd = 1.6; boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7;
+  boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7; boss.glow = 0;
+  boss.action = null;
+  bossFx.length = 0;
+  resetBossCooldowns(false);
   bossCutFlash = false;
   story.bossHp = BOSS_MAX_HP;
   story.bossDefeated = false;
@@ -2715,28 +3057,32 @@ function startBossSummon() {
 function spawnBossNow() {
   boss.cutscene = -1;
   boss.active = true;
-  boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
   boss.maxHp = BOSS_MAX_HP;
   boss.hp = story.bossHp > 0 ? Math.max(1, Math.min(BOSS_MAX_HP, Math.round(story.bossHp))) : BOSS_MAX_HP;
   story.bossHp = boss.hp;
-  boss.atkCd = 1.6; boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7; boss.anim = 0;
+  boss.anim = 0; boss.hurt = 0; boss.spawnT = 0.7;
+  enterArenaForFight(false);
+  resetBossCooldowns(false);
   bossBarKey = '';
   bossBarSync();
   sfx('bossRoar');
   vibrate('light');
-  pvp.shake = 0.45;
-  toast('👾 ' + BOSS_NAME + ' 出现了！生命 ' + BOSS_MAX_HP + ' · 伤害 ' + BOSS_DMG);
+  pvp.shake = Math.max(pvp.shake, 0.28);
+  toast('👾 ' + BOSS_NAME + ' 在蚀星维度出现了！生命 2000 · 伤害 10');
 }
 function syncBossFromStory() {
   boss.cutscene = -1;
   boss.active = false;
-  boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0;
+  boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0; boss.action = null;
+  bossFx.length = 0;
+  setBossCast('');
   if (!tutorial.active && story.beacon && !story.bossDefeated) {
     boss.active = true;
     boss.maxHp = BOSS_MAX_HP;
     boss.hp = Math.max(1, Math.min(BOSS_MAX_HP, story.bossHp > 0 ? Math.round(story.bossHp) : BOSS_MAX_HP));
     story.bossHp = boss.hp;
-    boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z; boss.atkCd = 1.8;
+    boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+    resetBossCooldowns(true);
   }
   bossBarKey = '';
   bossBarSync();
@@ -2745,30 +3091,37 @@ function defeatBoss() {
   if (story.bossDefeated) return;
   boss.active = false;
   boss.cutscene = -1;
+  boss.action = null;
   story.bossDefeated = true;
   story.bossHp = 0;
   bossBarKey = '';
   bossBarSync();
+  setBossCast('');
   sfx('bossDown');
-  pvp.shake = 0.6;
+  pvp.shake = 0.42;
+  bossScreenFx('smash');
   const gy = groundAt(boss.x, boss.z);
-  for (let k = 0; k < 30; k++) {
+  for (let k = 0; k < 42; k++) {
     const life = 0.7 + Math.random() * 0.6;
     driftPuffs.push({
       x: boss.x + (Math.random() - 0.5) * 1.6, y: gy + 0.5 + Math.random() * 1.8, z: boss.z + (Math.random() - 0.5) * 1.6,
       life, max: life, s: 0.08 + Math.random() * 0.08, rot: Math.random() * 6.28,
     });
   }
+  bossRing(boss.x, boss.z, 0.6, 6.2, 0.8, 'pink', 0.9, 0.05);
+  bossRing(boss.x, boss.z, 0.3, 4.2, 0.65, 'purple', 0.85, 0.08);
+  bossSparkBurst(boss.x, gy + 1.2, boss.z, { count: 32, meshes: ['pink', 'purple', 'orange', 'white'], speed: 4.2, up: 2.6, size: 0.14, life: 0.9 });
   spawnShards({ x: boss.x, y: gy + 1.1, z: boss.z, mat: 'ore' }, 16);
   invAdd('eclipse', ECLIPSE_BOSS_DROP);
   toast('🎉 击败了 ' + BOSS_NAME + '！掉落 💠 蚀星 ×' + ECLIPSE_BOSS_DROP);
   storyTick();
+  setTimeout(() => { if (state.dim === 1) leaveArenaToMain({}); }, 750);
 }
 function bossTick(dt) {
   bossBarSync();
   if (tutorial.active) return;
   if (state.world !== 'isle' || pcMc) return;
-  if (pauseOpen || storyPanelOpen || storyEndOpen || !menuEl.hidden || journalOpen || sleepAnim) return;
+  if (pauseOpen || storyPanelOpen || storyEndOpen || !menuEl.hidden || journalOpen || sleepAnim || phoneOpen || pcPageOpen) return;
   const dtc = Math.max(0, Math.min(0.1, dt));
   if (boss.cutscene >= 0) {
     const prev = boss.cutscene;
@@ -2785,25 +3138,51 @@ function bossTick(dt) {
     }
     return;
   }
+  if (state.dim !== 1) return;
+  bossFxTick(dtc);
   if (!boss.active) return;
   boss.anim += dtc;
   boss.hurt = Math.max(0, boss.hurt - dtc);
   boss.atkAnim = Math.max(0, boss.atkAnim - dtc);
   boss.atkCd = Math.max(0, boss.atkCd - dtc);
+  boss.cdMeteor = Math.max(0, boss.cdMeteor - dtc);
+  boss.cdCharge = Math.max(0, boss.cdCharge - dtc);
+  boss.cdSmash = Math.max(0, boss.cdSmash - dtc);
+  boss.skillGap = Math.max(0, boss.skillGap - dtc);
   boss.spawnT = Math.max(0, boss.spawnT - dtc);
+  boss.glow = Math.max(0, boss.glow - dtc * 1.7);
   const dx = player.x - boss.x, dz = player.z - boss.z;
   const d = Math.hypot(dx, dz) || 0.001;
-  boss.yaw = Math.atan2(dx, -dz);
-  const playerOnMain = Math.hypot(player.x, player.z) < ISLE_R - 0.5 && !smallIsleAt(player.x, player.z);
-  if (playerOnMain && d > 1.55) {
+  const playerInArena = inArena(player.x, player.z);
+  if (!boss.action) boss.yaw = Math.atan2(dx, -dz);
+  if (boss.action) {
+    bossActionTick(dtc, d);
+    if (state.dim !== 1 || !boss.active) return;
+    return;
+  }
+  if (playerInArena && d > 1.55) {
     const nx = boss.x + (dx / d) * BOSS_SPEED * dtc;
     const nz = boss.z + (dz / d) * BOSS_SPEED * dtc;
-    if (Math.hypot(nx, nz) < ISLE_R - 1.3 && !inHouseZone(nx, nz, 0.12)) { boss.x = nx; boss.z = nz; }
+    if (arenaClampOk(nx, nz)) { boss.x = nx; boss.z = nz; }
   }
-  if (state.mode === 'first' && !inHouse() && d < BOSS_RANGE && boss.atkCd <= 0) {
+  const canFight = bossCanFightPlayer();
+  if (canFight && boss.skillGap <= 0) {
+    if (boss.cdCharge <= 0 && d >= 1.35) startBossCharge(d);
+    else if (boss.cdSmash <= 0 && d <= 4.6) startBossSmash();
+    else if (boss.cdMeteor <= 0) startBossMeteor();
+  }
+  if (!boss.action && canFight && d < BOSS_RANGE && boss.atkCd <= 0) {
     boss.atkCd = BOSS_ATK_CD;
     boss.atkAnim = 0.35;
-    pvpTakeHit(BOSS_DMG, BOSS_NAME);
+    boss.glow = Math.max(boss.glow, 0.4);
+    bossHitPlayer(BOSS_DMG);
+    if (state.dim !== 1) return;
+    const ang = Math.atan2(player.x - boss.x, player.z - boss.z);
+    bossSlashFx(ang, 'pink', 1.15);
+    bossSlashFx(ang + 0.22, 'purple', 0.95);
+    bossSparkBurst(player.x, ARENA_Y + 1.0, player.z, { count: 6, meshes: ['pink', 'white'], speed: 1.8, up: 1.2, size: 0.08, life: 0.36 });
+    sfx('bossSwing');
+    pvp.shake = Math.max(pvp.shake, 0.18);
   }
 }
 
@@ -3373,14 +3752,16 @@ const COLLIDERS = [
 // 树干碰撞（砍倒后暂时消失，重新长出来后恢复）和石头碰撞
 for (const tr of TREES) COLLIDERS.push({ x: tr.x, z: tr.z, r: tr.cr, tree: tr.i });
 COLLIDERS.push({ x: BEACON.x, z: BEACON.z, r: 0.32, beacon: true });
+COLLIDERS.push({ x: WARP_STELE.x, z: WARP_STELE.z, r: 0.26, warpStele: true });
 for (const q of OUTER_ROCKS) COLLIDERS.push({ x: q.x, z: q.z, r: q.cr });
 
 const HOUSE_FLOOR_Y = HOUSE.baseY + HOUSE.floorLocal * HOUSE.S;
 
-const state = { mode: 'orbit', world: 'isle' };
+const state = { mode: 'orbit', world: 'isle', dim: 0 };
 
 function groundAt(x, z) {
   if (state.world === 'mc') return MC.baseY;
+  if (state.dim === 1) return ARENA_Y;
   const hl = houseLocal(x, z);
   if (Math.abs(hl.x) < 0.62 && hl.z > -0.48 && hl.z < 0.48) return HOUSE_FLOOR_Y;
   if (Math.abs(hl.x) < 0.29 && hl.z >= 0.48 && hl.z < 0.73) return HOUSE_FLOOR_Y;
@@ -3390,6 +3771,7 @@ function groundAt(x, z) {
 // 水深：池塘可游泳，溪流只是浅水可以淌过去
 function waterDepthAt(x, z) {
   if (state.world === 'mc') return 0;
+  if (state.dim === 1) return 0;
   const g = groundAt(x, z);
   const px = (x - POND.x) / (POND.rx + 0.05);
   const pz = (z - POND.z) / (POND.rz + 0.05);
@@ -3416,6 +3798,12 @@ function blocked(x, z) {
   // 用“脚底实际高度”判定碰撞：跳起来后脚高于方块顶就能越过并站上去
   const feet = player.ground + player.jumpY;
   const h = BLOCK * 0.5 + PLAYER_R;
+  if (state.world === 'isle' && state.dim === 1) {
+    const dx = x - ARENA_C.x, dz = z - ARENA_C.z;
+    if (Math.hypot(dx, dz) > ARENA_R - 0.4) return true;
+    if (Math.hypot(x - ARENA_STELE.x, z - ARENA_STELE.z) < 0.24 + PLAYER_R * 0.6) return true;
+    return false;
+  }
   if (state.world === 'mc') {
     if (Math.abs(x) > MC.half || Math.abs(z) > MC.half) return true;
     // MC 世界：查方块网格（3×3 邻格）
@@ -3464,6 +3852,7 @@ function blocked(x, z) {
     const c = COLLIDERS[i];
     if (c.tree !== undefined && !TREES[c.tree].alive) continue;
     if (c.beacon && tutorial.active) continue;
+    if (c.warpStele && (tutorial.active || !story.beacon)) continue;
     if (Math.hypot(x - c.x, z - c.z) < c.r + PLAYER_R) return true;
   }
   // 小屋：外墙厚度带 + 门洞 + 室内家具
@@ -4163,6 +4552,7 @@ function closeComputerPage() {
   keys.clear();
 }
 async function enterComputerMc() {
+  if (state.dim === 1) { toast('BOSS 战中不能进入我的世界'); return; }
   if (pcMc || pcEntering || state.world === 'mc' || !sitting) return;
   pcEntering = true;
   closeComputerPage();
@@ -4197,6 +4587,7 @@ async function enterComputerMc() {
 }
 async function enterPhoneMc() {
   if (pcMc || pcEntering || state.world === 'mc' || !phoneOpen) return;
+  if (state.dim === 1) { toast('BOSS 战中不能进入我的世界'); return; }
   pcEntering = true;
   closePhonePage();
   closeBag();
@@ -4325,6 +4716,22 @@ INTERACTABLES.push({
     if (story.bossDefeated) { reviveBossAtAltar(); return; }
     lightBeacon();
   },
+});
+// 复活点旁的传送石碑（被 Boss 击倒后，从复活点点击传送回去）
+INTERACTABLES.push({
+  x: WARP_STELE.x, z: WARP_STELE.z, r: 1.5,
+  zone: () => state.world === 'isle' && state.dim === 0 && !pcMc && !tutorial.active,
+  active: () => story.beacon && !story.bossDefeated && boss.cutscene < 0 && boss.active && !storyEndOpen,
+  label: () => '✨ 点击石碑传送回去',
+  act: () => warpToArena(),
+});
+// 蚀星维度里的返回石碑
+INTERACTABLES.push({
+  x: ARENA_STELE.x, z: ARENA_STELE.z, r: 1.5,
+  zone: () => state.world === 'isle' && state.dim === 1 && !pcMc && !tutorial.active,
+  active: () => !storyEndOpen,
+  label: () => '点击石碑返回浮空岛',
+  act: () => leaveArenaToMain({ toast: '已回到浮空岛 · 点击复活点旁的石碑可以再传送回去', flash: true }),
 });
 
 let promptTarget = null;
@@ -6102,6 +6509,10 @@ function spawnZombie() {
 }
 function clearZombies() { zombies.length = 0; }
 function zombieTick(dt) {
+  if (state.dim === 1) {
+    if (zombies.length) clearZombies();
+    return;
+  }
   if (timeIndex !== 3) {
     if (zombies.length) clearZombies();
     zSpawnTimer = 2.5;
@@ -6162,6 +6573,7 @@ function setWorld(w, quiet) {
   w = w === 'mc' ? 'mc' : 'isle';
   if (state.world === w) { if (!quiet) closeMenu(); return; }
   state.world = w;
+  state.dim = 0;
   try { myStore.set('world', w); } catch (err) { /* ignore */ }
   ctrlMode = w === 'mc' ? 'mc' : 'classic';
   document.body.classList.toggle('mc-ctrl', ctrlMode === 'mc');
@@ -6379,6 +6791,7 @@ function buildPlaceTarget() {
 }
 function tryPlace() {
   if (curTool !== 'build') return;
+  if (state.dim === 1) { toast('蚀星维度里不能放置方块'); return; }
   const m = BLOCK_MATS[buildMat];
   if (!m.place) return;
   const cost = buildMat;
@@ -6658,6 +7071,251 @@ function makeBigBeamMesh() {
 const bossBodyMesh = uploadRaw(makeBossBodyMesh());
 const bossGlowMesh = uploadRaw(makeBossGlowMesh());
 const bigBeamMesh = uploadRaw(makeBigBeamMesh());
+
+/* ---------- v6.1：第二维度「蚀星维度」、传送石碑与 Boss 技能特效模型 ---------- */
+function makeArenaMesh() {
+  const b = miniBuilder(9101);
+  const rnd = rng(9102);
+  const S = 28;
+  const TOP = hex('#2b2239'), TOP2 = hex('#352b49'), TOP3 = hex('#40345a'), RIM = hex('#1a1424');
+  const ROCK = hex('#231a31'), ROCK2 = hex('#191222'), ROCK3 = hex('#302445');
+  const R = ARENA_R + 0.35;
+  const ring = (rad, y, jitter) => {
+    const arr = [];
+    for (let i = 0; i < S; i++) {
+      const a = (i / S) * Math.PI * 2;
+      const rr = rad * (1 + (jitter ? (rnd() - 0.5) * 0.035 : 0));
+      arr.push([Math.cos(a) * rr, y, Math.sin(a) * rr]);
+    }
+    return arr;
+  };
+  const r1 = ring(2.9, 0, false), r2 = ring(5.9, 0, false), r3 = ring(R, 0, true);
+  const center = [0, 0, 0], refDown = [0, -1.5, 0];
+  for (let i = 0; i < S; i++) {
+    const j = (i + 1) % S;
+    b.face(center, r1[i], r1[j], vary(i % 2 ? TOP2 : TOP, rnd, 0.05), refDown);
+    b.quad(r1[i], r1[j], r2[j], r2[i], vary(i % 3 === 0 ? TOP3 : TOP2, rnd, 0.05), refDown);
+    b.quad(r2[i], r2[j], r3[j], r3[i], vary(i % 2 ? TOP : TOP2, rnd, 0.06), refDown);
+  }
+  const e1 = ring(R, -0.35, true), e2 = ring(R * 0.94, -0.8, true), e3 = ring(R * 0.72, -1.8, true), e4 = ring(R * 0.4, -3.0, true);
+  for (let i = 0; i < S; i++) {
+    const j = (i + 1) % S;
+    b.quad(r3[i], r3[j], e1[j], e1[i], vary(RIM, rnd, 0.06), [0, -1, 0]);
+    b.quad(e1[i], e1[j], e2[j], e2[i], vary(ROCK, rnd, 0.07), [0, -1, 0]);
+    b.quad(e2[i], e2[j], e3[j], e3[i], vary(ROCK2, rnd, 0.07), [0, -1, 0]);
+    b.quad(e3[i], e3[j], e4[j], e4[i], vary(ROCK3, rnd, 0.08), [0, -1, 0]);
+    b.face(e4[i], e4[j], [0, -4.6, 0], vary(ROCK2, rnd, 0.08), [0, -2, 0]);
+  }
+  const pillarInfo = [];
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.22;
+    const px = Math.cos(a) * (R - 0.15), pz = Math.sin(a) * (R - 0.15);
+    const h = 1.5 + (k % 3) * 0.45;
+    b.box([px - 0.28, 0, pz - 0.28], [px + 0.28, h, pz + 0.28], vary(ROCK3, rnd, 0.08));
+    b.box([px - 0.4, h, pz - 0.4], [px + 0.4, h + 0.18, pz + 0.4], vary(ROCK, rnd, 0.08));
+    pillarInfo.push({ x: px, z: pz, y: h + 0.62 });
+  }
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2 + 0.17;
+    const rr = 12.2 + (rnd() - 0.5) * 3.2;
+    const yy = -2.4 + (rnd() - 0.5) * 4.2;
+    const sc = 0.35 + rnd() * 0.55;
+    addCrystal(b, Math.cos(a) * rr, yy, Math.sin(a) * rr, sc * 0.55, sc, vary(ROCK2, rnd, 0.1), vary(ROCK3, rnd, 0.12));
+  }
+  return { mesh: b.done(), pillars: pillarInfo };
+}
+function makeArenaGlowMesh(pillars) {
+  const b = miniBuilder(9103);
+  const rnd = rng(9104);
+  for (const p of pillars) {
+    addCrystal(b, p.x, p.y, p.z, 0.2, 0.5, hex('#8a4bff'), hex('#e3c8ff'));
+    addCrystal(b, p.x + 0.18, p.y - 0.1, p.z + 0.08, 0.06, 0.13, hex('#ff9be8'), hex('#ffe6ff'));
+  }
+  for (let k = 0; k < 10; k++) {
+    const a = (k / 10) * Math.PI * 2 + 0.1;
+    const rr = 4.4 + rnd() * 1.1;
+    addCrystal(b, Math.cos(a) * rr, 0.06, Math.sin(a) * rr, 0.06, 0.09, hex('#ff8dde'), hex('#ffd6ff'));
+  }
+  return b.done();
+}
+function makeArenaRuneMesh() {
+  const b = miniBuilder(9105);
+  const C = hex('#b07bff'), C2 = hex('#ff8de0');
+  const ref = [0, -1, 0];
+  const S = 40;
+  for (const [rad, w, col] of [[6.15, 0.11, C], [2.25, 0.07, C2], [3.2, 0.035, C2]]) {
+    for (let i = 0; i < S; i++) {
+      const a0 = (i / S) * Math.PI * 2, a1 = ((i + 1) / S) * Math.PI * 2;
+      const i0 = [Math.cos(a0) * (rad - w), 0, Math.sin(a0) * (rad - w)];
+      const i1 = [Math.cos(a1) * (rad - w), 0, Math.sin(a1) * (rad - w)];
+      const o0 = [Math.cos(a0) * (rad + w), 0, Math.sin(a0) * (rad + w)];
+      const o1 = [Math.cos(a1) * (rad + w), 0, Math.sin(a1) * (rad + w)];
+      b.quad(i0, i1, o1, o0, col, ref);
+    }
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const x0 = Math.cos(a) * 2.45, z0 = Math.sin(a) * 2.45;
+    const x1 = Math.cos(a) * 5.95, z1 = Math.sin(a) * 5.95;
+    const nx = -Math.sin(a) * 0.045, nz = Math.cos(a) * 0.045;
+    b.quad([x0 + nx, 0, z0 + nz], [x1 + nx, 0, z1 + nz], [x1 - nx, 0, z1 - nz], [x0 - nx, 0, z0 - nz], C, ref);
+  }
+  return b.done();
+}
+function makeWarpSteleMesh() {
+  const b = miniBuilder(9111);
+  const STONE = hex('#6f6a78'), STONE2 = hex('#55505f'), DARK = hex('#2e2a38');
+  b.box([-0.44, 0, -0.32], [0.44, 0.16, 0.32], STONE2);
+  b.box([-0.3, 0.16, -0.2], [0.3, 0.26, 0.2], DARK);
+  b.box([-0.24, 0.26, -0.13], [0.24, 1.35, 0.13], STONE);
+  b.box([-0.2, 1.35, -0.1], [0.2, 1.48, 0.1], STONE2);
+  b.box([-0.2, 1.48, -0.1], [-0.08, 1.64, 0.1], STONE);
+  b.box([0.08, 1.48, -0.1], [0.2, 1.57, 0.1], STONE2);
+  return b.done();
+}
+function makeWarpSteleGlowMesh() {
+  const b = miniBuilder(9113);
+  const P = hex('#b787ff'), P2 = hex('#e8d4ff'), C = hex('#8fe6ff');
+  b.box([-0.12, 0.55, 0.13], [0.12, 0.6, 0.16], P);
+  b.box([-0.03, 0.64, 0.13], [0.03, 0.98, 0.16], P2);
+  b.box([-0.1, 1.0, 0.13], [0.1, 1.05, 0.16], P);
+  b.box([-0.1, 0.8, 0.13], [0.1, 0.84, 0.16], P);
+  addCrystal(b, 0, 1.88, 0, 0.16, 0.32, P, C);
+  addCrystal(b, 0.22, 1.7, 0.04, 0.05, 0.11, C, P2);
+  addCrystal(b, -0.2, 1.74, -0.03, 0.045, 0.1, P, P2);
+  return b.done();
+}
+function makeRingMesh(colorHex, inner) {
+  const b = miniBuilder(9201);
+  const S = 22, c = hex(colorHex), ref = [0, -1, 0];
+  const rIn = inner == null ? 0.82 : inner;
+  for (let i = 0; i < S; i++) {
+    const a0 = (i / S) * Math.PI * 2, a1 = ((i + 1) / S) * Math.PI * 2;
+    const i0 = [Math.cos(a0) * rIn, 0, Math.sin(a0) * rIn], i1 = [Math.cos(a1) * rIn, 0, Math.sin(a1) * rIn];
+    const o0 = [Math.cos(a0), 0, Math.sin(a0)], o1 = [Math.cos(a1), 0, Math.sin(a1)];
+    b.quad(i0, i1, o1, o0, c, ref);
+  }
+  return b.done();
+}
+function makeDiscMesh(colorHex) {
+  const b = miniBuilder(9203);
+  const S = 24, c = hex(colorHex), ref = [0, -1, 0];
+  for (let i = 0; i < S; i++) {
+    const a0 = (i / S) * Math.PI * 2, a1 = ((i + 1) / S) * Math.PI * 2;
+    b.face([0, 0, 0], [Math.cos(a0), 0, Math.sin(a0)], [Math.cos(a1), 0, Math.sin(a1)], c, ref);
+  }
+  return b.done();
+}
+function makeSlashMesh(c1, c2) {
+  const b = miniBuilder(9211);
+  const A = hex(c1), B = hex(c2), ref = [0, 0, -1];
+  const n = 12, a0 = -0.95, a1 = 0.95;
+  for (let i = 0; i < n; i++) {
+    const t0 = a0 + ((a1 - a0) * i) / n, t1 = a0 + ((a1 - a0) * (i + 1)) / n;
+    const ri0 = [Math.cos(t0) * 0.5, Math.sin(t0) * 0.5, 0], ri1 = [Math.cos(t1) * 0.5, Math.sin(t1) * 0.5, 0];
+    const ro0 = [Math.cos(t0) * 1.62, Math.sin(t0) * 1.62, 0], ro1 = [Math.cos(t1) * 1.62, Math.sin(t1) * 1.62, 0];
+    b.quad(ri0, ri1, ro1, ro0, i % 2 ? A : B, ref);
+  }
+  return b.done();
+}
+function makeSparkMesh(c1, c2) {
+  const b = miniBuilder(9221);
+  addCrystal(b, 0, 0, 0, 0.42, 0.6, hex(c1), hex(c2));
+  return b.done();
+}
+function makeMeteorRockMesh() {
+  const b = miniBuilder(9301);
+  const D = hex('#2a1638'), D2 = hex('#45265f'), G = hex('#ff9a3c');
+  addCrystal(b, 0, 0, 0, 0.42, 0.52, D2, D);
+  addCrystal(b, 0.3, 0.2, 0.14, 0.18, 0.22, D, D2);
+  addCrystal(b, -0.26, -0.16, -0.12, 0.2, 0.24, D2, D);
+  addCrystal(b, 0.06, -0.34, 0.2, 0.14, 0.18, D, D2);
+  addCrystal(b, -0.12, 0.3, -0.2, 0.12, 0.16, D, D2);
+  addCrystal(b, 0.1, 0.05, 0.34, 0.14, 0.3, G, hex('#ffe6a8'));
+  return b.done();
+}
+function makeMeteorGlowMesh() {
+  const b = miniBuilder(9303);
+  addCrystal(b, 0, 0, 0, 0.27, 0.38, hex('#ff8a2c'), hex('#ffe9a8'));
+  addCrystal(b, 0.26, 0.18, 0.16, 0.08, 0.15, hex('#ffc65a'), hex('#fff4c8'));
+  addCrystal(b, -0.2, -0.18, -0.1, 0.07, 0.12, hex('#ff7a3a'), hex('#ffd58a'));
+  return b.done();
+}
+function makeCrackMesh() {
+  const b = miniBuilder(9311);
+  const rnd = rng(9312);
+  const S = 16, ref = [0, -1, 0], c = hex('#0b0613');
+  const outer = [];
+  for (let i = 0; i < S; i++) {
+    const a = (i / S) * Math.PI * 2;
+    const r = (i % 2 ? 0.58 : 1) * (0.72 + rnd() * 0.34);
+    outer.push([Math.cos(a) * r, 0, Math.sin(a) * r]);
+  }
+  for (let i = 0; i < S; i++) b.face([0, 0, 0], outer[i], outer[(i + 1) % S], c, ref);
+  return b.done();
+}
+function makeAuraMesh(colorHex) {
+  const b = miniBuilder(9321);
+  const S = 18, c = hex(colorHex);
+  for (let i = 0; i < S; i++) {
+    const a0 = (i / S) * Math.PI * 2, a1 = ((i + 1) / S) * Math.PI * 2;
+    const b0 = [Math.cos(a0), 0, Math.sin(a0)], b1 = [Math.cos(a1), 0, Math.sin(a1)];
+    const t0 = [Math.cos(a0) * 0.72, 3.2, Math.sin(a0) * 0.72], t1 = [Math.cos(a1) * 0.72, 3.2, Math.sin(a1) * 0.72];
+    b.quad(b0, b1, t1, t0, c, [0, 1.5, 0]);
+  }
+  return b.done();
+}
+function makeChargeLineMesh(colorHex) {
+  const b = miniBuilder(9331);
+  const c = hex(colorHex), ref = [0, 1, 0];
+  // 局部 +z 从 0 到 1，宽 1
+  b.quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 0, 1], [-0.5, 0, 1], c, ref);
+  return b.done();
+}
+const arenaBuilt = makeArenaMesh();
+const arenaMesh = uploadRaw(arenaBuilt.mesh);
+const arenaGlowMesh = uploadRaw(makeArenaGlowMesh(arenaBuilt.pillars));
+const arenaRuneMesh = uploadRaw(makeArenaRuneMesh());
+const warpSteleMesh = uploadRaw(makeWarpSteleMesh());
+const warpSteleGlowMesh = uploadRaw(makeWarpSteleGlowMesh());
+const fxRingMesh = {
+  purple: uploadRaw(makeRingMesh('#b07bff')),
+  pink: uploadRaw(makeRingMesh('#ff7ad9')),
+  orange: uploadRaw(makeRingMesh('#ffb14d')),
+  cyan: uploadRaw(makeRingMesh('#7fe7ff')),
+  red: uploadRaw(makeRingMesh('#ff5a66')),
+  white: uploadRaw(makeRingMesh('#f4f0ff')),
+};
+const fxDiscMesh = {
+  red: uploadRaw(makeDiscMesh('#ff3d55')),
+  orange: uploadRaw(makeDiscMesh('#ff9a3c')),
+  purple: uploadRaw(makeDiscMesh('#9b5cff')),
+};
+const fxSlashMesh = {
+  pink: uploadRaw(makeSlashMesh('#ff8ce6', '#ffe6ff')),
+  purple: uploadRaw(makeSlashMesh('#b07bff', '#f1e4ff')),
+};
+const fxSparkMesh = {
+  orange: uploadRaw(makeSparkMesh('#ff8a2c', '#fff0b0')),
+  pink: uploadRaw(makeSparkMesh('#ff6bd6', '#ffe2ff')),
+  purple: uploadRaw(makeSparkMesh('#9d63ff', '#efe0ff')),
+  cyan: uploadRaw(makeSparkMesh('#6fe4ff', '#e8fdff')),
+  white: uploadRaw(makeSparkMesh('#fff0c4', '#ffffff')),
+  red: uploadRaw(makeSparkMesh('#ff4d5a', '#ffd0d4')),
+};
+const fxMeteorRockMesh = uploadRaw(makeMeteorRockMesh());
+const fxMeteorGlowMesh = uploadRaw(makeMeteorGlowMesh());
+const fxCrackMesh = uploadRaw(makeCrackMesh());
+const fxAuraPurple = uploadRaw(makeAuraMesh('#a45cff'));
+const fxAuraOrange = uploadRaw(makeAuraMesh('#ff9940'));
+const fxChargeLineMesh = uploadRaw(makeChargeLineMesh('#ff8a4d'));
+const ARENA_ENV = {
+  top: [0.035, 0.012, 0.075], horizon: [0.19, 0.055, 0.3],
+  sunColor: [0.95, 0.38, 1.0], sunPos: [0.5, 0.6], sunSize: 0.12, stars: 1.0,
+  lightDir: [-0.35, 0.72, 0.45], lightColor: [0.62, 0.4, 0.85],
+  skyAmbient: [0.38, 0.28, 0.55], groundAmbient: [0.22, 0.15, 0.3],
+  windowGlow: 0.3, fog: [0.07, 0.025, 0.12],
+};
 COLLIDERS.push({ x: WORKBENCH.x, z: WORKBENCH.z, r: 0.5 });
 INTERACTABLES.push({
   x: WORKBENCH.x, z: WORKBENCH.z, r: 1.2,
@@ -6951,7 +7609,7 @@ function attackSwing() {
     }
   }
   // 打 Boss「星蚀巨兽」
-  if (boss.active && state.world === 'isle' && !tutorial.active) {
+  if (boss.active && state.dim === 1 && state.world === 'isle' && !tutorial.active) {
     const bdx = boss.x - player.x, bdz = boss.z - player.z;
     const bd = Math.hypot(bdx, bdz);
     if (bd < 2.4 && (bdx * fx + bdz * fz) / Math.max(0.001, bd) > 0.35) {
@@ -6959,10 +7617,14 @@ function attackSwing() {
       boss.hp = Math.max(0, boss.hp - dmg);
       story.bossHp = boss.hp;
       boss.hurt = 0.28;
-      const kx = bdx / Math.max(bd, 0.01), kz = bdz / Math.max(bd, 0.01);
-      const nbx = boss.x + kx * 0.16, nbz = boss.z + kz * 0.16;
-      if (Math.hypot(nbx, nbz) < ISLE_R - 1.3 && !inHouseZone(nbx, nbz, 0.12)) { boss.x = nbx; boss.z = nbz; }
+      boss.glow = Math.max(boss.glow, 0.35);
+      if (!boss.action) {
+        const kx = bdx / Math.max(bd, 0.01), kz = bdz / Math.max(bd, 0.01);
+        const nbx = boss.x + kx * 0.16, nbz = boss.z + kz * 0.16;
+        if (arenaClampOk(nbx, nbz)) { boss.x = nbx; boss.z = nbz; }
+      }
       spawnShards({ x: boss.x, y: groundAt(boss.x, boss.z) + 1.2, z: boss.z, mat: 'ore' }, 5);
+      bossSparkBurst(boss.x, ARENA_Y + 1.15, boss.z, { count: 4, meshes: ['pink', 'purple', 'white'], speed: 1.7, up: 1.1, size: 0.08, life: 0.32 });
       bossBarSync();
       if (boss.hp <= 0) defeatBoss();
     }
@@ -6983,12 +7645,24 @@ function pvpTakeHit(dmg, from) {
   hpBarUpdate();
   if (pvp.hp <= 0) {
     pvp.hp = 100;
+    let deathMsg = '你被 ' + (from || '对方') + ' 击倒了，已回到出生点';
+    if (state.dim === 1) {
+      // 在蚀星维度被击倒：回到主岛复活点，BOSS 和它的血量留在维度里
+      state.dim = 0;
+      boss.action = null;
+      bossFx.length = 0;
+      setBossCast('');
+      resetBossCooldowns(true);
+      if (boss.active) { boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z; }
+      deathMsg = '你被 ' + (from || '对方') + ' 击倒了，已回到复活点 · 点击旁边的石碑传送回去';
+      bossBarSync();
+    }
     player.x = SPAWN.x; player.z = SPAWN.z; player.yaw = SPAWN.yaw; player.pitch = 0.07;
     player.jumpY = 0; player.velY = 0; player.grounded = true;
     player.ground = groundAt(SPAWN.x, SPAWN.z);
     hpBarUpdate();
     sfx('die');
-    toast('你被 ' + (from || '对方') + ' 击倒了，已回到出生点');
+    toast(deathMsg);
     if (net.status === 'on') netSend({ t: 'die', name: net.myName });
   }
 }
@@ -7647,6 +8321,79 @@ function drawSeatedRider(base, meshes) {
   }
 }
 
+function drawBossAction(time) {
+  const a = boss.action;
+  if (!a) return;
+  const gy = ARENA_Y;
+  if (a.type === 'meteor') {
+    for (const tg of a.targets) {
+      const total = tg.delay + tg.fall;
+      if (a.t > total) continue;
+      const p = Math.min(1, a.t / total);
+      const pulse = 0.55 + 0.4 * Math.sin(time * 16);
+      drawMesh(fxDiscMesh.red, matPlace(tg.x, gy + 0.035, tg.z, 0, 1.15, 1, 1.15), { emissive: 1, alpha: 0.12 + 0.12 * pulse });
+      drawMesh(fxRingMesh.orange, matPlace(tg.x, gy + 0.045, tg.z, time * 1.2, 1.15, 1, 1.15), { emissive: 1, alpha: 0.55 + 0.32 * pulse });
+      const rr = 1.15 * (0.25 + 0.75 * (1 - p));
+      drawMesh(fxRingMesh.red, matPlace(tg.x, gy + 0.05, tg.z, 0, rr, 1, rr), { emissive: 1, alpha: 0.72 });
+    }
+    drawMesh(fxAuraPurple, matPlace(boss.x, gy, boss.z, time * 0.8, 1.55, 1.6, 1.55), { emissive: 1, alpha: 0.16 + 0.06 * Math.sin(time * 7) });
+  } else if (a.type === 'charge') {
+    const yaw = Math.atan2(a.dirx, a.dirz);
+    if (a.phase === 'wind') {
+      const pulse = 0.6 + 0.4 * Math.sin(time * 18);
+      drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.045, boss.z, yaw, 1.15, 1, a.maxDist), { emissive: 1, alpha: 0.16 + 0.16 * pulse });
+      drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.05, boss.z, yaw, 0.32, 1, a.maxDist), { emissive: 1, alpha: 0.48 * pulse });
+      drawMesh(fxRingMesh.orange, matPlace(boss.x + a.dirx * a.maxDist, gy + 0.05, boss.z + a.dirz * a.maxDist, 0, 1.15, 1, 1.15), { emissive: 1, alpha: 0.55 });
+      drawMesh(fxAuraPurple, matPlace(boss.x, gy, boss.z, time * 1.6, 1.5, 1.3, 1.5), { emissive: 1, alpha: 0.2 });
+    } else if (a.phase === 'dash') {
+      drawMesh(fxAuraPurple, matPlace(boss.x, gy, boss.z, time * 2.2, 1.45, 1.1, 1.45), { emissive: 1, alpha: 0.24 });
+      drawMesh(fxRingMesh.orange, matPlace(boss.x, gy + 0.05, boss.z, time * 3, 0.9, 1, 0.9), { emissive: 1, alpha: 0.5 });
+    }
+  } else if (a.type === 'smash' && a.phase === 'wind') {
+    const p = Math.min(1, a.t / a.wind);
+    const rr = a.radius * (0.35 + 0.65 * p);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 15);
+    drawMesh(fxDiscMesh.red, matPlace(boss.x, gy + 0.035, boss.z, 0, rr, 1, rr), { emissive: 1, alpha: 0.1 + 0.08 * p + 0.04 * pulse });
+    drawMesh(fxRingMesh.red, matPlace(boss.x, gy + 0.045, boss.z, 0, rr, 1, rr), { emissive: 1, alpha: 0.62 });
+    drawMesh(fxRingMesh.orange, matPlace(boss.x, gy + 0.05, boss.z, 0, a.radius, 1, a.radius), { emissive: 1, alpha: 0.28 + 0.18 * pulse });
+    drawMesh(fxAuraOrange, matPlace(boss.x, gy, boss.z, time * 1.2, 2.0, 1.8 + p * 0.8, 2.0), { emissive: 1, alpha: 0.15 + 0.12 * p });
+  }
+}
+function drawBossFx(time) {
+  for (const f of bossFx) {
+    if (f.kind === 'ring') {
+      const p = 1 - f.life / f.max;
+      const ease = 1 - Math.pow(1 - p, 2.2);
+      const r = f.r0 + (f.r1 - f.r0) * ease;
+      drawMesh(fxRingMesh[f.mesh] || fxRingMesh.purple, matPlace(f.x, f.y, f.z, 0, r, 1, r), { emissive: 1, alpha: Math.max(0, f.alpha * (1 - p) * (0.65 + 0.35 * (1 - p))) });
+    } else if (f.kind === 'crack') {
+      const p = f.life / f.max;
+      drawMesh(fxCrackMesh, matPlace(f.x, f.y, f.z, f.rot, f.r * (1.08 - 0.08 * p), 1, f.r * (1.08 - 0.08 * p)), { alpha: 0.78 * Math.min(1, p * 2.2) });
+    } else if (f.kind === 'slash') {
+      const p = 1 - f.life / f.max;
+      const sc = f.scale * (0.78 + 0.55 * p);
+      const m = M4.multiply(M4.multiply(M4.model(f.x, f.y, f.z, f.yaw, sc), M4.rotZ(f.tilt)), M4.translate(0, -0.2 * p, 0));
+      drawMesh(fxSlashMesh[f.mesh] || fxSlashMesh.pink, m, { emissive: 1, alpha: Math.max(0, 1 - p) * 0.95 });
+    } else if (f.kind === 'spark') {
+      const p = f.life / f.max;
+      const sc = f.size * (0.5 + 0.7 * p);
+      drawMesh(fxSparkMesh[f.mesh] || fxSparkMesh.pink, matPlace(f.x, f.y, f.z, f.life * 9, sc, sc * 1.5, sc), { emissive: 1, alpha: Math.min(1, p * 1.8) });
+    } else if (f.kind === 'meteor') {
+      const p = Math.min(1, f.t / f.fall);
+      if (p < 1) {
+        const y = ARENA_Y + f.y0 + (f.y1 - f.y0) * (p * p * 0.55 + p * 0.45);
+        drawMesh(fxMeteorRockMesh, matPlace(f.tx, y, f.tz, f.t * 7.5, 1.35, 1.35, 1.35), { emissive: 0.35 });
+        drawMesh(fxMeteorGlowMesh, matPlace(f.tx, y, f.tz, -f.t * 5.5, 1.55, 1.55, 1.55), { emissive: 1 });
+        drawMesh(fxRingMesh.orange, matPlace(f.tx, ARENA_Y + 0.055, f.tz, f.t * 2, 0.65, 1, 0.65), { emissive: 1, alpha: 0.5 });
+      }
+    } else if (f.kind === 'pillar') {
+      const p = f.life / f.max;
+      const sc = f.scale * (0.85 + 0.45 * (1 - p));
+      drawMesh(f.mesh === 'orange' ? fxAuraOrange : fxAuraPurple, matPlace(f.x, f.y, f.z, time * 2.2, sc, f.yScale, sc), { emissive: 1, alpha: f.alpha * p });
+    }
+  }
+}
+
 function render(time) {
   const w = canvas.width;
   const h = canvas.height;
@@ -7655,9 +8402,11 @@ function render(time) {
   const fp = state.mode === 'first' && !menuPano;
   const aspect = w / h;
   const q = qualityPreset();
+  const env = state.dim === 1 ? ARENA_ENV : cur;
+  const arenaDim = state.world === 'isle' && state.dim === 1;
 
   gl.viewport(0, 0, w, h);
-  gl.clearColor(cur.horizon[0], cur.horizon[1], cur.horizon[2], 1);
+  gl.clearColor(env.horizon[0], env.horizon[1], env.horizon[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   // --- camera ---
@@ -7690,14 +8439,14 @@ function render(time) {
     const tanHalfV = aspect >= 1 ? Math.tan((22 * Math.PI) / 180) : Math.tan((25 * Math.PI) / 180) / aspect;
     const fovy = 2 * Math.atan(tanHalfV);
     // 我的世界：俯瞰视角以自己为中心环绕；浮空岛：以岛为中心
-    const look = state.world === 'mc' ? [player.x, player.ground + 0.45, player.z] : CAM_LOOK;
+    const look = state.world === 'mc' ? [player.x, player.ground + 0.45, player.z] : (state.dim === 1 ? [ARENA_C.x, ARENA_Y + 0.9, ARENA_C.z] : CAM_LOOK);
     eye = [
       look[0] + cam.dist * Math.cos(cam.el) * Math.sin(cam.az),
       look[1] + cam.dist * Math.sin(cam.el),
       look[2] + cam.dist * Math.cos(cam.el) * Math.cos(cam.az),
     ];
     orbitDbg = { look: [look[0], look[1], look[2]], eye: [eye[0], eye[1], eye[2]] };
-    const proj = M4.perspective(fovy, aspect, 0.1, 360);
+    const proj = M4.perspective(fovy, aspect, 0.1, state.dim === 1 ? 120 : 360);
     const view = M4.lookAt(eye, look, [0, 1, 0]);
     vp = M4.multiply(proj, view);
   }
@@ -7716,19 +8465,19 @@ function render(time) {
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
   gl.enableVertexAttribArray(bgLoc.aPos);
   gl.vertexAttribPointer(bgLoc.aPos, 2, gl.FLOAT, false, 0, 0);
-  gl.uniform3fv(bgLoc.uTop, cur.top);
-  gl.uniform3fv(bgLoc.uHorizon, cur.horizon);
-  gl.uniform3fv(bgLoc.uSunColor, cur.sunColor);
-  gl.uniform2fv(bgLoc.uSunPos, cur.sunPos);
-  gl.uniform1f(bgLoc.uSunSize, cur.sunSize);
-  gl.uniform1f(bgLoc.uStars, cur.stars);
+  gl.uniform3fv(bgLoc.uTop, env.top);
+  gl.uniform3fv(bgLoc.uHorizon, env.horizon);
+  gl.uniform3fv(bgLoc.uSunColor, env.sunColor);
+  gl.uniform2fv(bgLoc.uSunPos, env.sunPos);
+  gl.uniform1f(bgLoc.uSunSize, env.sunSize);
+  gl.uniform1f(bgLoc.uStars, env.stars);
   gl.uniform1f(bgLoc.uAspect, w / h);
   gl.uniform1f(bgLoc.uTime, time);
   gl.uniform1f(bgLoc.uMode, fp ? 1 : 0);
   gl.uniformMatrix4fv(bgLoc.uInvViewProj, false, invVp);
   gl.uniform3fv(bgLoc.uCamPos, eye);
   {
-    const ld = cur.lightDir;
+    const ld = env.lightDir;
     const ll = Math.hypot(ld[0], ld[1], ld[2]) || 1;
     gl.uniform3fv(bgLoc.uSunDir, [ld[0] / ll, ld[1] / ll, ld[2] / ll]);
   }
@@ -7746,12 +8495,12 @@ function render(time) {
 
   gl.uniformMatrix4fv(mainLoc.uViewProj, false, vp);
   gl.uniform3fv(mainLoc.uCamPos, eye);
-  gl.uniform3fv(mainLoc.uLightDir, cur.lightDir);
-  gl.uniform3fv(mainLoc.uLightColor, cur.lightColor);
-  gl.uniform3fv(mainLoc.uSkyAmbient, cur.skyAmbient);
-  gl.uniform3fv(mainLoc.uGroundAmbient, cur.groundAmbient);
-  gl.uniform3fv(mainLoc.uFogColor, cur.fog);
-  gl.uniform1f(mainLoc.uFogDensity, fp ? 0.012 : 0.0034);
+  gl.uniform3fv(mainLoc.uLightDir, env.lightDir);
+  gl.uniform3fv(mainLoc.uLightColor, env.lightColor);
+  gl.uniform3fv(mainLoc.uSkyAmbient, env.skyAmbient);
+  gl.uniform3fv(mainLoc.uGroundAmbient, env.groundAmbient);
+  gl.uniform3fv(mainLoc.uFogColor, env.fog);
+  gl.uniform1f(mainLoc.uFogDensity, state.dim === 1 ? (fp ? 0.022 : 0.016) : (fp ? 0.012 : 0.0034));
   gl.uniform1f(mainLoc.uTime, time);
 
   // 火把照明：挑离镜头最近的几支火把作为点光源（有照明距离）
@@ -7775,39 +8524,49 @@ function render(time) {
   gl.uniform1i(mainLoc.uTorchCount, torchN);
   gl.uniform3fv(mainLoc.uTorchPos, torchLightFlat);
   gl.uniform1f(mainLoc.uTorchRange, TORCH_LIGHT_RANGE);
-  gl.uniform1f(mainLoc.uTorchPower, 0.35 + 0.9 * cur.windowGlow);
+  gl.uniform1f(mainLoc.uTorchPower, 0.35 + 0.9 * env.windowGlow);
 
-  drawMesh(worldMesh, IDENTITY, {});
-  if (archMesh && state.world === 'isle') drawMesh(archMesh, IDENTITY, {});
-  if (treeMesh) drawMesh(treeMesh, IDENTITY, {});
-  if (MC.built && state.world === 'mc') {
-    if (mcDirty) mcRebuildMesh();
-    if (mcMesh) drawMesh(mcMesh, IDENTITY, {});
+  if (state.world === 'isle' && state.dim === 1) {
+    drawMesh(arenaMesh, M4.model(ARENA_C.x, ARENA_Y, ARENA_C.z, 0, 1), {});
+    drawMesh(arenaGlowMesh, M4.model(ARENA_C.x, ARENA_Y, ARENA_C.z, 0, 1), { emissive: 1 });
+    drawMesh(warpSteleMesh, M4.model(ARENA_STELE.x, ARENA_Y, ARENA_STELE.z, 0.85, 1), {});
+  } else if (state.world === 'isle' && state.dim === 0 && !pcMc && !tutorial.active && story.beacon) {
+    const wgy = terrainY(WARP_STELE.x, WARP_STELE.z);
+    drawMesh(warpSteleMesh, M4.model(WARP_STELE.x, wgy, WARP_STELE.z, -0.5, 1), {});
   }
-  drawMesh(glowMesh, IDENTITY, { emissive: cur.windowGlow });
-  drawMesh(lanternLightMesh, IDENTITY, { emissive: lampOn ? 0.3 + 0.7 * cur.windowGlow : 0 });
+  if (!arenaDim) {
+    drawMesh(worldMesh, IDENTITY, {});
+    if (archMesh && state.world === 'isle') drawMesh(archMesh, IDENTITY, {});
+    if (treeMesh) drawMesh(treeMesh, IDENTITY, {});
+    if (MC.built && state.world === 'mc') {
+      if (mcDirty) mcRebuildMesh();
+      if (mcMesh) drawMesh(mcMesh, IDENTITY, {});
+    }
+    drawMesh(glowMesh, IDENTITY, { emissive: env.windowGlow });
+    drawMesh(lanternLightMesh, IDENTITY, { emissive: lampOn ? 0.3 + 0.7 * env.windowGlow : 0 });
 
-  // 门扇
-  {
-    const m = M4.model(doorHingeW.x, HOUSE.baseY, doorHingeW.z, HOUSE.yaw - doorState.open * 1.9, HOUSE.S);
-    drawMesh(doorMesh, m, {});
+    // 门扇
+    {
+      const m = M4.model(doorHingeW.x, HOUSE.baseY, doorHingeW.z, HOUSE.yaw - doorState.open * 1.9, HOUSE.S);
+      drawMesh(doorMesh, m, {});
+    }
+
+    // 篝火：光与火苗（点燃时）
+    if (fireOn) {
+      const fy = terrainY(FIRE.x, FIRE.z);
+      const fk = 1 + Math.sin(time * 13) * 0.07 + Math.sin(time * 7.3 + 1.4) * 0.06;
+      drawMesh(fireLightMesh, IDENTITY, { emissive: 0.5 + 0.25 * Math.sin(time * 11) });
+      drawMesh(flameMesh, M4.model(FIRE.x, fy + 0.1, FIRE.z, 0, fk), { emissive: 1 });
+    }
+
+    // 野花
+    for (const f of flowerMeshes) {
+      if (!f.picked) drawMesh(f.mesh, IDENTITY, {});
+    }
+
+    // 睡莲
+    drawMesh(lilyMesh, IDENTITY, {});
   }
-
-  // 篝火：光与火苗（点燃时）
-  if (fireOn) {
-    const fy = terrainY(FIRE.x, FIRE.z);
-    const fk = 1 + Math.sin(time * 13) * 0.07 + Math.sin(time * 7.3 + 1.4) * 0.06;
-    drawMesh(fireLightMesh, IDENTITY, { emissive: 0.5 + 0.25 * Math.sin(time * 11) });
-    drawMesh(flameMesh, M4.model(FIRE.x, fy + 0.1, FIRE.z, 0, fk), { emissive: 1 });
-  }
-
-  // 野花
-  for (const f of flowerMeshes) {
-    if (!f.picked) drawMesh(f.mesh, IDENTITY, {});
-  }
-
-  // 睡莲
-  drawMesh(lilyMesh, IDENTITY, {});
 
   // 电瓶车：骑上时出现在脚下（第一人称低头能看到车把和车头，联机好友能看到整车）
   if (riding && !pcMc) {
@@ -7833,17 +8592,19 @@ function render(time) {
   }
 
   // 矿洞方块与瞄准高亮
-  for (const b of blocks) {
-    if (!b.alive || b.mc) continue;
-    if (b.world && b.world !== state.world) continue;
-    if (b.mat === 'workbench') {
-      // 放置的工作台：模型原点在底部，缩到方块大小立在地上
-      drawMesh(matMeshes.workbench, M4.model(b.x, b.y - BLOCK * 0.5 + 0.004, b.z, 0, 0.52), {});
-    } else {
-      drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, b.mat === 'torch' ? BLOCK : BLOCK), b.mat === 'torch' ? { emissive: 0.9 } : {});
+  if (!arenaDim) {
+    for (const b of blocks) {
+      if (!b.alive || b.mc) continue;
+      if (b.world && b.world !== state.world) continue;
+      if (b.mat === 'workbench') {
+        // 放置的工作台：模型原点在底部，缩到方块大小立在地上
+        drawMesh(matMeshes.workbench, M4.model(b.x, b.y - BLOCK * 0.5 + 0.004, b.z, 0, 0.52), {});
+      } else {
+        drawMesh(matMeshes[b.mat], M4.model(b.x, b.y, b.z, 0, b.mat === 'torch' ? BLOCK : BLOCK), b.mat === 'torch' ? { emissive: 0.9 } : {});
+      }
     }
+    drawMesh(workbenchMesh, M4.model(WORKBENCH.x, terrainY(WORKBENCH.x, WORKBENCH.z), WORKBENCH.z, 0.6, 1), {});
   }
-  drawMesh(workbenchMesh, M4.model(WORKBENCH.x, terrainY(WORKBENCH.x, WORKBENCH.z), WORKBENCH.z, 0.6, 1), {});
   if (fp && targetedBlock && targetedBlock.alive && BLOCK_MATS[targetedBlock.mat].hp > 0) {
     const tbm = targetedBlock.mat === 'workbench'
       ? M4.model(targetedBlock.x, targetedBlock.y - BLOCK * 0.5 + 0.004, targetedBlock.z, 0, 0.52 * 1.06)
@@ -7926,14 +8687,38 @@ function render(time) {
   }
 
   // Boss「星蚀巨兽」
-  if (boss.active && state.world === 'isle' && !pcMc && !tutorial.active) {
+  if (boss.active && state.world === 'isle' && state.dim === 1 && !pcMc && !tutorial.active) {
     const gy = groundAt(boss.x, boss.z);
+    const act = boss.action;
+    let lift = 0, lean = 0, extra = 1, bxShake = 0, bzShake = 0;
+    if (act) {
+      if (act.type === 'smash') {
+        if (act.phase === 'wind') {
+          const p = Math.min(1, act.t / act.wind);
+          lift = Math.sin(Math.min(1, p * 1.12) * Math.PI * 0.5) * 0.82;
+          extra = 1 + p * 0.12;
+        } else {
+          const p = Math.min(1, act.t / act.recover);
+          lift = -0.08 * (1 - p);
+          extra = 1.12 - 0.12 * p;
+        }
+      } else if (act.type === 'charge') {
+        if (act.phase === 'wind') { lean = 0.16; bxShake = Math.sin(time * 44) * 0.025; }
+        else if (act.phase === 'dash') { lean = 0.34; }
+      } else if (act.type === 'meteor') {
+        lift = 0.14 + Math.sin(time * 6) * 0.08;
+        extra = 1 + 0.05 * Math.sin(time * 8);
+      }
+    }
     const bob = Math.sin(time * 1.7) * 0.055 + Math.sin(time * 2.9 + 1.2) * 0.02;
     const grow = boss.spawnT > 0 ? 1 - 0.55 * (boss.spawnT / 0.7) : 1;
     const lunge = boss.atkAnim > 0 ? Math.sin(Math.min(1, (0.35 - boss.atkAnim) / 0.35) * Math.PI) * 0.3 : 0;
-    const sc = 1.16 * grow;
-    const bm = M4.multiply(M4.model(boss.x, gy + 0.34 + bob, boss.z, Math.PI - boss.yaw, sc), M4.translate(0, 0, lunge));
-    drawMesh(bossBodyMesh, bm, { emissive: boss.hurt > 0 ? 0.55 : 0 });
+    const sc = 1.16 * grow * extra;
+    let bm = M4.model(boss.x + bxShake, gy + 0.34 + bob + lift, boss.z + bzShake, Math.PI - boss.yaw, sc);
+    if (lean) bm = M4.multiply(bm, M4.rotX(lean));
+    bm = M4.multiply(bm, M4.translate(0, 0, lunge));
+    const glowAmt = boss.hurt > 0 ? 0.55 : Math.min(0.7, boss.glow + (act ? 0.28 : 0));
+    drawMesh(bossBodyMesh, bm, { emissive: glowAmt });
     drawMesh(bossGlowMesh, bm, { emissive: 1 });
   }
 
@@ -8101,7 +8886,7 @@ function render(time) {
   }
 
   // 白天与晨昏：盘旋的飞鸟和花丛边的蝴蝶
-  if (q.effects && cur.stars < 0.58) {
+  if (q.effects && env.stars < 0.58) {
     for (const b of birds) {
       const a = b.phase + time * b.speed;
       const px = Math.cos(a) * b.radius;
@@ -8120,7 +8905,7 @@ function render(time) {
   }
 
   // 黄昏之后：池塘、树丛与屋前的萤火虫
-  if (q.effects && cur.stars > 0.3) {
+  if (q.effects && env.stars > 0.3) {
     for (const f of fireflies) {
       const a = time * f.speed + f.phase;
       const px = f.x + Math.cos(a) * f.amp;
@@ -8198,6 +8983,39 @@ function render(time) {
         drawMesh(storyCoreMesh, M4.model(cp.x, cy, cp.z, time * 1.1 + i, 1.6), { alpha: 0.2, emissive: 1 });
       }
     }
+  }
+
+  // Boss 第二维度：符文、石碑光晕、Boss 常驻光环、技能预警与粒子
+  if (state.world === 'isle' && state.dim === 1 && !pcMc && !tutorial.active) {
+    drawMesh(arenaRuneMesh, M4.model(ARENA_C.x, ARENA_Y + 0.02, ARENA_C.z, time * 0.1, 1), { emissive: 1, alpha: 0.5 + 0.22 * Math.sin(time * 2.1) });
+    drawMesh(warpSteleGlowMesh, M4.model(ARENA_STELE.x, ARENA_Y, ARENA_STELE.z, 0.85, 1), { emissive: 1, alpha: 0.9 });
+    drawMesh(fxRingMesh.cyan, matPlace(ARENA_STELE.x, ARENA_Y + 0.05, ARENA_STELE.z, time * 0.6, 0.95, 1, 0.95), { emissive: 1, alpha: 0.32 + 0.18 * Math.sin(time * 2.5) });
+    for (let k = 0; k < 10; k++) {
+      const ang = time * (0.16 + k * 0.012) + k * 1.9;
+      const rr = 2.6 + ((k * 2.7) % 5.8);
+      const yy = 1.0 + ((k * 1.9) % 3.0) + Math.sin(time * 1.3 + k) * 0.25;
+      const sc = 0.08 + 0.05 * Math.sin(time * 2 + k);
+      drawMesh(fxSparkMesh[k % 3 === 0 ? 'pink' : (k % 3 === 1 ? 'purple' : 'cyan')], matPlace(ARENA_C.x + Math.cos(ang) * rr, ARENA_Y + yy, ARENA_C.z + Math.sin(ang) * rr, time + k, sc, sc * 1.6, sc), { emissive: 1, alpha: 0.5 + 0.3 * Math.sin(time * 2 + k) });
+    }
+    if (boss.active) {
+      const gy = ARENA_Y;
+      const pulse = 0.5 + 0.35 * Math.sin(time * 2.6);
+      drawMesh(fxRingMesh.purple, matPlace(boss.x, gy + 0.05, boss.z, time * 0.3, 2.25, 1, 2.25), { emissive: 1, alpha: 0.42 + 0.18 * pulse });
+      drawMesh(fxRingMesh.pink, matPlace(boss.x, gy + 0.06, boss.z, -time * 0.45, 1.4, 1, 1.4), { emissive: 1, alpha: 0.3 + 0.14 * pulse });
+      for (let k = 0; k < 4; k++) {
+        const a = time * (1.3 + k * 0.1) + (k * Math.PI) / 2;
+        const rr = 1.25 + Math.sin(time * 2 + k) * 0.15;
+        const yy = 0.75 + Math.sin(time * 2.7 + k * 1.7) * 0.35;
+        const sc = 0.22 + 0.05 * Math.sin(time * 3 + k);
+        drawMesh(fxSparkMesh[k % 2 ? 'pink' : 'purple'], matPlace(boss.x + Math.cos(a) * rr, gy + yy, boss.z + Math.sin(a) * rr, time * 2 + k, sc, sc * 1.5, sc), { emissive: 1 });
+      }
+    }
+    drawBossAction(time);
+    drawBossFx(time);
+  } else if (state.world === 'isle' && state.dim === 0 && !pcMc && !tutorial.active && story.beacon) {
+    const wgy = terrainY(WARP_STELE.x, WARP_STELE.z);
+    drawMesh(warpSteleGlowMesh, M4.model(WARP_STELE.x, wgy, WARP_STELE.z, -0.5, 1), { emissive: 1, alpha: 0.82 + 0.16 * Math.sin(time * 3) });
+    drawMesh(fxRingMesh.cyan, matPlace(WARP_STELE.x, wgy + 0.05, WARP_STELE.z, time * 0.5, 0.8, 1, 0.8), { emissive: 1, alpha: 0.28 + 0.14 * Math.sin(time * 2.6) });
   }
 
   // 挖矿碎块
@@ -8499,6 +9317,7 @@ function freshSaveData(world) {
     placed: [],
     mcBroken: [],
     mcPlaced: [],
+    dim: 0,
     story: defaultStory(),
     equip: { helmet: null, chest: null, legs: null, boots: null },
   };
@@ -9083,7 +9902,9 @@ function renderBrowserApp(body) {
     + '<li>没满血时，只要还有饱食度就会自动消耗饱食度回血：每 10 秒回一颗心（10 血），消耗 1 点饱食度；饱食度耗尽后不能再回血，还会每分钟掉一颗心。</li>'
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
-    + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000 · 伤害 10）。</li>'
+    + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000），同时把你传送到第二维度「蚀星维度」。</li>'
+    + '<li>星蚀巨兽有 4 种攻击：普通攻击（10 伤害，1 秒冷却）、陨石砸击（15 伤害，8 秒冷却）、横冲直撞（15 伤害，10 秒冷却）、野蛮爆砸（20 伤害，14 秒冷却）。</li>'
+    + '<li>在蚀星维度被 Boss 击倒会回到主岛复活点；复活点旁边的传送石碑可以点击，直接传送回蚀星维度继续打（Boss 血量保留）。维度里也有石碑可以回主岛。</li>'
     + '<li>击败星蚀巨兽会掉落 50 枚蚀星；蚀星是打造顶级装备的材料。</li>'
     + '<li>击败星蚀巨兽后，带着 50 枚星光碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
     + '<li>背包上方有 4 个装备栏（头盔、胸甲、护腿、靴子）。在工作台可以用木料、石块和蚀星打造木甲、石甲、蚀星甲，品质越高减伤越高（最高 60%）。</li>'
@@ -9424,6 +10245,7 @@ function collectSave() {
     player: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, gy: player.ground },
     broken,
     placed,
+    dim: state.dim,
     story: {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
@@ -9436,6 +10258,14 @@ function collectSave() {
 }
 
 function applySave(s) {
+  // 第二维度：只有存档在蚀星维度且 Boss 尚未击败时才恢复，否则回到主岛
+  const savedDim = s.dim === 1;
+  const sStory0 = s.story && typeof s.story === 'object' ? s.story : {};
+  const canArena = savedDim && state.world === 'isle' && !tutorial.active && !!sStory0.beacon && !sStory0.bossDefeated;
+  state.dim = canArena ? 1 : 0;
+  boss.action = null;
+  bossFx.length = 0;
+  setBossCast('');
   // 小岛与小桥：每份存档固定用同一个随机种子；旧存档没有种子时按存档时间算一份，之后固定
   const seedSaved = Number(s.archSeed);
   const seedOld = Number(s.ts);
@@ -9507,6 +10337,16 @@ function applySave(s) {
     player.jumpY = 0;
     player.velY = 0;
     player.grounded = true;
+    player.ground = groundAt(player.x, player.z);
+  }
+  if (state.dim === 1) {
+    if (Math.hypot(player.x - ARENA_C.x, player.z - ARENA_C.z) > ARENA_R - 0.6) {
+      player.x = ARENA_SPAWN.x; player.z = ARENA_SPAWN.z; player.yaw = ARENA_SPAWN.yaw; player.pitch = 0.06;
+      player.jumpY = 0; player.velY = 0; player.grounded = true;
+      player.ground = groundAt(player.x, player.z);
+    }
+  } else if (state.world === 'isle' && (savedDim || Math.hypot(player.x, player.z) > 60)) {
+    player.x = SPAWN.x; player.z = SPAWN.z; player.yaw = SPAWN.yaw; player.pitch = 0.07;
     player.ground = groundAt(player.x, player.z);
   }
   // 方块：清除上一份存档的动态方块，恢复基础方块状态
@@ -9994,9 +10834,49 @@ window.__isle = {
     return {
       active: boss.active, cutscene: boss.cutscene, x: boss.x, z: boss.z, yaw: boss.yaw,
       hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
+      cdMeteor: boss.cdMeteor, cdCharge: boss.cdCharge, cdSmash: boss.cdSmash, skillGap: boss.skillGap,
+      glow: boss.glow, action: boss.action ? {
+        type: boss.action.type, phase: boss.action.phase || null, t: boss.action.t,
+        hit: !!boss.action.hit, targets: boss.action.targets ? boss.action.targets.map((g) => ({ x: g.x, z: g.z, delay: g.delay, launched: g.launched })) : null,
+      } : null, fxCount: bossFx.length,
+      cast: bossCastKey,
     };
   },
-  get bossConst() { return { BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN, CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, ECLIPSE_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX }; },
+  get bossConst() {
+    return {
+      BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN,
+      BOSS_DMG_METEOR, BOSS_DMG_CHARGE, BOSS_DMG_SMASH, BOSS_CD_METEOR, BOSS_CD_CHARGE, BOSS_CD_SMASH, BOSS_SKILL_GAP,
+      CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, ECLIPSE_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX,
+    };
+  },
+  get dim() { return state.dim; },
+  get arenaInfo() {
+    return { center: { ...ARENA_C }, r: ARENA_R, y: ARENA_Y, spawn: { ...ARENA_SPAWN }, stele: { ...ARENA_STELE }, warp: { ...WARP_STELE }, bossSpawn: { ...BOSS_SPAWN } };
+  },
+  inArena,
+  warpToArena,
+  leaveArenaToMain,
+  bossCast: (type) => {
+    if (state.dim !== 1 || !boss.active || boss.action) return null;
+    const d = Math.hypot(player.x - boss.x, player.z - boss.z) || 0.01;
+    if (type === 'meteor') startBossMeteor();
+    else if (type === 'charge') startBossCharge(d);
+    else if (type === 'smash') startBossSmash();
+    else return null;
+    return boss.action ? boss.action.type : null;
+  },
+  setBossCds: (o) => {
+    o = o || {};
+    if ('meteor' in o) boss.cdMeteor = o.meteor;
+    if ('charge' in o) boss.cdCharge = o.charge;
+    if ('smash' in o) boss.cdSmash = o.smash;
+    if ('atk' in o) boss.atkCd = o.atk;
+    if ('gap' in o) boss.skillGap = o.gap;
+  },
+  setBossPos: (x, z) => { boss.x = x; boss.z = z; },
+  setPvpHp: (v) => { pvp.hp = Math.max(1, Math.min(100, Number(v) || 1)); statsUpdate(); },
+  setShake: (v) => { pvp.shake = Math.max(0, Math.min(1, Number(v) || 0)); },
+  resetBossCooldowns,
   get starTools() { return { sword: starSwordCrafted, pick: starPickCrafted, axe: starAxeCrafted, swordCrafted, pickUpgraded }; },
   get zombieMaxHp() { return ZOMBIE_MAX_HP; },
   get storyChapters() { return STORY_CHAPTERS.map((c, i) => ({ i, id: c.id, title: c.title, done: i < story.ch })); },
