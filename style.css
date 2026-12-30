@@ -4251,7 +4251,7 @@ body.in-boss .fps-chip { left: calc(214px + var(--s-left)); }
   .fps-chip { top: calc(54px + var(--s-top)); left: 50%; transform: translateX(-50%); }
   .story-chip { top: calc(54px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(48vw, 260px); padding: 5px 9px; font-size: 11px; }
   .shard-chip { top: calc(86px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(52vw, 300px); padding: 4px 8px; font-size: 10.5px; }
-  .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); padding: 4px 9px; font-size: 11px; }
+  .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); right: auto; bottom: auto; padding: 4px 9px; font-size: 11px; }
   .boss-bar { left: calc(12px + var(--s-left)); top: calc(54px + var(--s-top)); width: min(196px, 26vw); padding: 4px 8px 5px; }
   body.in-boss .story-chip { top: calc(100px + var(--s-top)); }
   body.in-boss .shard-chip { top: calc(132px + var(--s-top)); }
@@ -4286,7 +4286,8 @@ body.landscape .hint { top: calc(110px + var(--s-top)); max-width: 56vw; padding
 body.landscape .fps-chip { top: calc(54px + var(--s-top)); left: 50%; transform: translateX(-50%); }
 body.landscape .story-chip { top: calc(54px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(48vw, 260px); padding: 5px 9px; font-size: 11px; }
 body.landscape .shard-chip { top: calc(86px + var(--s-top)); left: calc(12px + var(--s-left)); max-width: min(52vw, 300px); padding: 4px 8px; font-size: 10.5px; }
-body.landscape .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); padding: 4px 9px; font-size: 11px; }
+/* v6.52：旧的 body.landscape .flower-badge 还留着 right/bottom，和新的 left/top 同时生效会把野花计数拉成一大条，这里明确清掉 */
+body.landscape .flower-badge { top: calc(112px + var(--s-top)); left: calc(12px + var(--s-left)); right: auto; bottom: auto; padding: 4px 9px; font-size: 11px; }
 body.landscape .boss-bar { left: calc(12px + var(--s-left)); top: calc(54px + var(--s-top)); width: min(196px, 26vw); padding: 4px 8px 5px; }
 body.landscape.in-boss .story-chip { top: calc(100px + var(--s-top)); }
 body.landscape.in-boss .shard-chip { top: calc(132px + var(--s-top)); }
