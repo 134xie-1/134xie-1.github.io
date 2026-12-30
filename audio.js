@@ -134,6 +134,14 @@ export function sfx(name) {
     case 'bossSummon': tone({ freq: 70, freq2: 42, type: 'sawtooth', dur: 1.2, gain: 0.16 }); tone({ freq: 160, freq2: 520, type: 'triangle', dur: 0.9, gain: 0.1, delay: 0.15 }); noise({ dur: 1.1, gain: 0.22, filterFreq: 180, sweepTo: 1400 }); tone({ freq: 880, freq2: 1320, type: 'sine', dur: 0.7, gain: 0.08, delay: 0.35 }); break;
     case 'bossRoar': tone({ freq: 88, freq2: 58, type: 'sawtooth', dur: 0.7, gain: 0.18 }); noise({ dur: 0.65, gain: 0.18, filterFreq: 300, filterType: 'bandpass', q: 0.8, sweepTo: 160 }); break;
     case 'bossDown': tone({ freq: 523, dur: 0.16, gain: 0.12 }); tone({ freq: 659, dur: 0.18, gain: 0.12, delay: 0.12 }); tone({ freq: 784, dur: 0.2, gain: 0.12, delay: 0.24 }); tone({ freq: 1047, dur: 0.5, gain: 0.13, delay: 0.36 }); noise({ dur: 0.8, gain: 0.16, filterFreq: 900, sweepTo: 180, delay: 0.05 }); break;
+    case 'bossSwing': noise({ dur: 0.12, gain: 0.22, filterFreq: 500, filterType: 'bandpass', q: 1.1, sweepTo: 1600 }); tone({ freq: 150, freq2: 70, type: 'sawtooth', dur: 0.16, gain: 0.1 }); break;
+    case 'bossMeteorCast': tone({ freq: 180, freq2: 80, type: 'sawtooth', dur: 0.7, gain: 0.14 }); tone({ freq: 900, freq2: 1400, type: 'sine', dur: 0.6, gain: 0.05, delay: 0.1 }); noise({ dur: 0.7, gain: 0.08, filterFreq: 300, sweepTo: 90 }); break;
+    case 'bossMeteorFall': noise({ dur: 0.5, gain: 0.12, filterFreq: 300, filterType: 'bandpass', q: 0.9, sweepTo: 2200 }); tone({ freq: 1200, freq2: 300, type: 'sine', dur: 0.5, gain: 0.05 }); break;
+    case 'bossMeteorHit': noise({ dur: 0.5, gain: 0.32, filterFreq: 350, sweepTo: 90 }); tone({ freq: 95, freq2: 40, type: 'sawtooth', dur: 0.45, gain: 0.2 }); break;
+    case 'bossCharge': tone({ freq: 70, freq2: 160, type: 'sawtooth', dur: 0.6, gain: 0.15 }); noise({ dur: 0.6, gain: 0.14, filterFreq: 400, filterType: 'bandpass', q: 0.9, sweepTo: 1400 }); break;
+    case 'bossChargeHit': noise({ dur: 0.25, gain: 0.3, filterFreq: 700, sweepTo: 180 }); tone({ freq: 180, freq2: 60, type: 'square', dur: 0.22, gain: 0.16 }); break;
+    case 'bossSmashWind': tone({ freq: 60, freq2: 120, type: 'sawtooth', dur: 0.8, gain: 0.13 }); noise({ dur: 0.8, gain: 0.1, filterFreq: 200, filterType: 'lowpass', sweepTo: 120 }); break;
+    case 'bossSmashHit': tone({ freq: 55, freq2: 32, type: 'sawtooth', dur: 0.8, gain: 0.24 }); noise({ dur: 0.7, gain: 0.34, filterFreq: 260, sweepTo: 60 }); tone({ freq: 140, freq2: 50, type: 'square', dur: 0.4, gain: 0.15 }); break;
     // 界面
     case 'click': tone({ freq: 700, type: 'triangle', dur: 0.045, gain: 0.09 }); break;
     case 'err': tone({ freq: 200, type: 'square', dur: 0.12, gain: 0.1 }); break;
