@@ -142,6 +142,13 @@ export function sfx(name) {
     case 'bossChargeHit': noise({ dur: 0.25, gain: 0.3, filterFreq: 700, sweepTo: 180 }); tone({ freq: 180, freq2: 60, type: 'square', dur: 0.22, gain: 0.16 }); break;
     case 'bossSmashWind': tone({ freq: 60, freq2: 120, type: 'sawtooth', dur: 0.8, gain: 0.13 }); noise({ dur: 0.8, gain: 0.1, filterFreq: 200, filterType: 'lowpass', sweepTo: 120 }); break;
     case 'bossSmashHit': tone({ freq: 55, freq2: 32, type: 'sawtooth', dur: 0.8, gain: 0.24 }); noise({ dur: 0.7, gain: 0.34, filterFreq: 260, sweepTo: 60 }); tone({ freq: 140, freq2: 50, type: 'square', dur: 0.4, gain: 0.15 }); break;
+    // v6.5：两个 Boss 的专属技能音效
+    case 'bossRay': tone({ freq: 220, freq2: 880, type: 'sawtooth', dur: 0.85, gain: 0.1 }); tone({ freq: 660, freq2: 1760, type: 'sine', dur: 0.8, gain: 0.06, delay: 0.1 }); noise({ dur: 0.85, gain: 0.08, filterFreq: 600, filterType: 'bandpass', q: 1.2, sweepTo: 3200 }); break;
+    case 'bossRayHit': noise({ dur: 1.2, gain: 0.12, filterFreq: 2400, filterType: 'bandpass', q: 1.4, sweepTo: 900 }); tone({ freq: 1320, freq2: 420, type: 'sawtooth', dur: 1.1, gain: 0.07 }); break;
+    case 'bossVortex': tone({ freq: 320, freq2: 70, type: 'sawtooth', dur: 1.1, gain: 0.12 }); noise({ dur: 1.1, gain: 0.12, filterFreq: 240, filterType: 'bandpass', q: 0.8, sweepTo: 70 }); break;
+    case 'bossVortexBoom': tone({ freq: 70, freq2: 34, type: 'sawtooth', dur: 0.7, gain: 0.22 }); noise({ dur: 0.6, gain: 0.3, filterFreq: 320, sweepTo: 70 }); break;
+    case 'bossBreath': noise({ dur: 1.0, gain: 0.2, filterFreq: 900, filterType: 'bandpass', q: 0.7, sweepTo: 500 }); tone({ freq: 160, freq2: 90, type: 'sawtooth', dur: 0.9, gain: 0.08 }); break;
+    case 'bossFireball': tone({ freq: 520, freq2: 180, type: 'triangle', dur: 0.3, gain: 0.12 }); noise({ dur: 0.32, gain: 0.14, filterFreq: 1200, filterType: 'bandpass', q: 1.0, sweepTo: 400 }); break;
     // 界面
     case 'click': tone({ freq: 700, type: 'triangle', dur: 0.045, gain: 0.09 }); break;
     case 'err': tone({ freq: 200, type: 'square', dur: 0.12, gain: 0.1 }); break;
