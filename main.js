@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.3';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.3';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.4';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.4';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2403,17 +2403,25 @@ const ACHIEVEMENTS = [
   { id: 'fire', icon: '🔥', title: '点燃营地篝火', desc: '岛西侧的空地上有一堆没点燃的柴' },
   { id: 'swim', icon: '🌊', title: '下池塘游个泳', desc: '池塘在岛的西南角，水不深' },
   { id: 'food', icon: '🍎', title: '吃一点东西', desc: '饱食度没满时，点快捷栏里的苹果 / 面包 / 烤肉' },
-  { id: 'chop', icon: '🪓', title: '砍倒一棵树', desc: '靠近树点「砍树 +5🪵」，10 分钟后它会长回来' },
+  { id: 'chop', icon: '🪓', title: '砍倒一棵树', desc: '靠近树点「砍树」，10 分钟后它会长回来' },
   { id: 'mine', icon: '⛏', title: '挖到一块矿石', desc: '矿区的矿石藏在矿堆中间层，用镐子挖' },
   { id: 'craft', icon: '🛠', title: '合成一样东西', desc: '打开背包里的小工作台，或放下工作台打开完整合成' },
   { id: 'place', icon: '🧱', title: '放下一块方块', desc: '选快捷栏里的方块，对着地面点「放置」' },
   { id: 'scooter', icon: '🛵', title: '骑上电瓶车', desc: '点顶栏的 🛵 直接骑，速度 ×3；按住漂移蓄满，松开冲刺' },
   { id: 'computer', icon: '💻', title: '用电脑进入我的世界', desc: '在屋里坐凳子 → 打开电脑 → 点进我的世界' },
   { id: 'phone', icon: '📱', title: '打开奇线手机', desc: '点顶栏的 📱，里面也有微信、QQ 和我的世界' },
-  { id: 'mc', icon: '🟩', title: '去我的世界看看', desc: '在主界面选「我的世界」，读取或新建存档' },
+  { id: 'mc', icon: '🟩', title: '去我的世界看看', desc: '从屋里电脑或手机进入我的世界看看' },
   { id: 'im', icon: '💬', title: '给联机好友发条消息', desc: '联机后，在微信 / QQ / 短信里给在线好友发消息' },
   { id: 'night', icon: '🌙', title: '在夜晚的岛上走一走', desc: '在小屋睡到夜晚，再出门看看（小心丧尸）' },
   { id: 'zombie', icon: '🧟', title: '击退一只丧尸', desc: '夜里丧尸会出现，空手或拿武器把它打退' },
+  { id: 'boss', icon: '👾', title: '击败星蚀巨兽', desc: '在蚀星维度击败星蚀巨兽（生命 2000）' },
+  { id: 'revive', icon: '✨', title: '在灯台复活星蚀巨兽', desc: '攒够 50 枚星光碎片，回到浮空灯台复活它再打一次' },
+  { id: 'armor', icon: '⛑️', title: '穿上第一件盔甲', desc: '在工作台做一件盔甲（木甲 / 石甲 / 蚀星甲），点背包里的盔甲就能穿' },
+  { id: 'portal', icon: '🌀', title: '做出第一扇传送门', desc: '在工作台用 30 枚星光碎片 + 30 枚蚀星合成传送门' },
+  { id: 'fireland', icon: '🔥', title: '踏入火云维度', desc: '把传送门放到岛上，点它进入第三维度火云维度' },
+  { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', desc: '在火云维度击败火云巨兽（生命 3000）' },
+  { id: 'forge', icon: '⚒', title: '锻造出第一件火云装备', desc: '在锻造台把蚀星装备和火云山石锻造成火云装备' },
+  { id: 'emote', icon: '👋', title: '给联机好友发个表情', desc: '联机进房间后，在联机面板点一个快捷表情' },
 ];
 
 const progress = {
@@ -2473,9 +2481,9 @@ const BOSS2_CD_CHARGE = 10;
 const BOSS2_CD_SMASH = 14;
 const BOSS2_SKILL_GAP = 1.25;
 const FIRESTONE_BOSS_DROP = 30; // 火云巨兽每次掉落的火云山石
-const STORY_INTRO = '传说浮空岛的每一座岛上，都藏着一枚星核。某天夜里，星核从浮空灯里飞了出来，散落在所有岛上。把星核全部找回来、点亮浮空灯——但要小心，那道强光会唤醒沉睡的巨兽……';
+const STORY_INTRO = '传说浮空岛的每一座岛上，都藏着一枚星核。某天夜里，星核从浮空灯里飞了出来，散落在所有岛上。把星核全部找回来、点亮浮空灯——但要小心，那道强光会唤醒沉睡的巨兽……而巨兽背后，似乎还连着更炽热的世界。';
 function defaultStory() {
-  return { ch: 0, cores: [], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false, bossDefeated: false, bossHp: BOSS_MAX_HP };
+  return { ch: 0, cores: [], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false, bossDefeated: false, bossHp: BOSS_MAX_HP, portalMade: false, fireVisited: false, fireBossDefeated: false, fireForged: false };
 }
 let story = defaultStory();
 const boss = {
@@ -2543,7 +2551,23 @@ const STORY_CHAPTERS = [
   { id: 'boss', icon: '👾', title: '击败星蚀巨兽', goal: '击败被强光唤醒的 Boss（生命 2000 · 伤害 10）',
     hint: '在蚀星维度里它会用普通攻击（10）、陨石砸击（15）、横冲直撞（15）、野蛮爆砸（20）；被击倒会回主岛复活点，点石碑传送回去。',
     check: () => !!story.bossDefeated, reward: null },
+  { id: 'portal', icon: '🌀', title: '通往火云的传送门', goal: '在工作台做出「传送门」',
+    hint: '打开工作台，用 30 枚 💫 星光碎片 + 30 枚 💠 蚀星 合成「传送门」。',
+    check: () => !!story.portalMade, reward: { wood: 6 } },
+  { id: 'fireland', icon: '🔥', title: '第三维度 · 火云维度', goal: '穿过传送门，进入火云维度',
+    hint: '把传送门放到岛上，走到旁边点「🔥 进入火云维度（第三维度）」。',
+    check: () => !!story.fireVisited, reward: { stone: 6 } },
+  { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', goal: '击败火云维度的 Boss（生命 3000 · 伤害 12）',
+    hint: '它会用普通攻击（12）、火雨流星（18）、烈焰冲撞（18）、熔岩爆砸（24）；被击倒回主岛，再点传送门回去。',
+    check: () => !!story.fireBossDefeated, reward: { bread: 2 } },
+  { id: 'forge', icon: '⚒', title: '锻造火云装备', goal: '在锻造台锻造 1 件火云装备',
+    hint: '工作台做「锻造台」（6 木料 + 6 石块）放到岛上，把蚀星装备和 🌋 火云山石放进去锻造。',
+    check: () => !!story.fireForged, reward: null },
 ];
+// 主线章节下标（按 id 查，避免以后加章节时写死数字）
+function storyChapterIndex(id) {
+  return STORY_CHAPTERS.findIndex((c) => c.id === id);
+}
 
 function storyCoreList() {
   if (storyCoreCache.seed === ARCH.seed && storyCoreCache.list.length) return storyCoreCache.list;
@@ -2585,7 +2609,7 @@ function syncStoryUI() {
   if (shardChip) {
     const shardHide = hide || (!story.bossDefeated && inv.shard <= 0 && inv.eclipse <= 0);
     if (shardChip.hidden !== shardHide) shardChip.hidden = shardHide;
-    const stxt = '💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + (inv.eclipse > 0 ? ' · 💠 蚀星 ' + inv.eclipse : '');
+    const stxt = '💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + (inv.eclipse > 0 ? ' · 💠 蚀星 ' + inv.eclipse : '') + (inv.firestone > 0 ? ' · 🌋 火云山石 ' + inv.firestone : '');
     if (stxt !== shardChipKey) { shardChipKey = stxt; if (shardChipText) shardChipText.textContent = stxt; }
   }
 }
@@ -2608,7 +2632,7 @@ function renderStoryPanel() {
         + '<span class="story-state">' + stateTxt + '</span></li>';
     }).join('');
   }
-  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal() + ' · 💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + ' · 💠 蚀星 ' + inv.eclipse;
+  if (storyCoresEl) storyCoresEl.textContent = '✨ 星核 ' + storyCoreCount() + '/' + storyCoreTotal() + ' · 💫 星光碎片 ' + inv.shard + '/' + SHARD_REVIVE_COST + ' · 💠 蚀星 ' + inv.eclipse + (inv.firestone > 0 ? ' · 🌋 火云山石 ' + inv.firestone : '');
   if (storyNowEl) storyNowEl.textContent = story.ch >= STORY_CHAPTERS.length ? '主线完成' : '第 ' + (story.ch + 1) + ' / ' + STORY_CHAPTERS.length + ' 章';
 }
 
@@ -2691,7 +2715,7 @@ function collectStoryCore(i) {
 function lightBeacon() {
   if (tutorial.active || story.beacon) return;
   const total = storyCoreTotal();
-  if (story.ch !== STORY_CHAPTERS.length - 2) {
+  if (story.ch !== storyChapterIndex('beacon')) {
     if (storyCoreCount() < total) toast('浮空灯台还缺星核（已找到 ' + storyCoreCount() + '/' + total + ' 枚）');
     return;
   }
@@ -2720,9 +2744,10 @@ function reviveBossAtAltar() {
   }
   invTake('shard', SHARD_REVIVE_COST);
   story.bossDefeated = false;
-  story.ended = false;
   story.bossHp = BOSS_MAX_HP;
-  story.ch = STORY_CHAPTERS.length - 1;
+  const bossCh = storyChapterIndex('boss');
+  if (bossCh >= 0 && story.ch <= bossCh + 1) { story.ch = bossCh; story.ended = false; }
+  achieve('revive');
   storyChipKey = '';
   bossBarKey = '';
   if (storyPanelOpen) renderStoryPanel();
@@ -2931,6 +2956,8 @@ function enterFireDim() {
   sfx('bossRoar');
   vibrate('light');
   toast('🔥 你进入了第三维度 · 火云维度！' + BOSS2_NAME + ' 在等你（生命 ' + boss.hp + '）');
+  story.fireVisited = true;
+  achieve('fireland');
   bossBarKey = '';
   bossBarSync();
   return true;
@@ -3218,6 +3245,7 @@ function defeatBoss() {
   boss.action = null;
   story.bossDefeated = true;
   story.bossHp = 0;
+  achieve('boss');
   bossBarKey = '';
   bossBarSync();
   setBossCast('');
@@ -3265,6 +3293,8 @@ function defeatBoss2() {
   bossSparkBurst(boss.x, gy + 1.2, boss.z, { count: 36, meshes: ['orange', 'red', 'white'], speed: 4.4, up: 2.8, size: 0.15, life: 0.9 });
   spawnShards({ x: boss.x, y: gy + 1.1, z: boss.z, mat: 'ore' }, 18);
   invAdd('firestone', FIRESTONE_BOSS_DROP);
+  story.fireBossDefeated = true;
+  achieve('fireboss');
   toast('🎉 击败了 ' + BOSS2_NAME + '！掉落 🌋 火云山石 ×' + FIRESTONE_BOSS_DROP);
   setTimeout(() => {
     if (state.dim === 2) leaveFireDim({ toast: '已回到浮空岛 · 点传送门可以再去火云维度', flash: true });
@@ -3347,7 +3377,7 @@ function bossTick(dt) {
   }
 }
 
-function loadStoryFromSave(sStory) {
+function loadStoryFromSave(sStory, placedList) {
   sStory = sStory && typeof sStory === 'object' ? sStory : {};
   const total = storyCoreTotal();
   const hasBoss = ('bossDefeated' in sStory) || ('bossHp' in sStory);
@@ -3363,22 +3393,43 @@ function loadStoryFromSave(sStory) {
   story.bossDefeated = !!sStory.bossDefeated;
   story.bossHp = (sStory.bossHp === undefined || sStory.bossHp === null || !Number.isFinite(Number(sStory.bossHp)))
     ? BOSS_MAX_HP : Math.max(0, Math.min(BOSS_MAX_HP, Math.round(Number(sStory.bossHp))));
+  // v6.3 新增的四章主线（星蚀巨兽之后：传送门 → 火云维度 → 火云巨兽 → 火云装备）
+  story.portalMade = !!sStory.portalMade;
+  story.fireVisited = !!sStory.fireVisited;
+  story.fireBossDefeated = !!sStory.fireBossDefeated;
+  story.fireForged = !!sStory.fireForged;
+  // 旧存档没有这四项：按背包 / 装备 / 已放方块 / 当前维度补算，以前做过的直接算完成
+  {
+    const hasFireArmor = ARMOR_ITEM_IDS.some((id) => ITEMS[id].quality === 'fire' && (inv[id] > 0 || Object.values(equip).includes(id)));
+    if (hasFireArmor || fireSwordCrafted || firePickCrafted || fireAxeCrafted) story.fireForged = true;
+    if (inv.firestone > 0 || story.fireForged) story.fireBossDefeated = true;
+    if (story.fireBossDefeated || state.dim === 2) story.fireVisited = true;
+    if (story.fireVisited || inv.portal > 0 || (Array.isArray(placedList) && placedList.some((q) => q && q.mat === 'portal'))) story.portalMade = true;
+  }
+  // 对应手账也补记（旧存档里已完成过的新内容）
+  if (story.bossDefeated) progress.done.boss = true;
+  if (story.portalMade) progress.done.portal = true;
+  if (story.fireVisited) progress.done.fireland = true;
+  if (story.fireBossDefeated) progress.done.fireboss = true;
+  if (story.fireForged) progress.done.forge = true;
+  if (Object.values(equip).some((id) => id && ITEMS[id] && ITEMS[id].armor)) progress.done.armor = true;
   // v5.9 及更早的旧存档：当时“三枚星核集齐”即算完成，迁移为所有星核都已找到
-  if (!hasBoss && rawCh >= STORY_CHAPTERS.length - 2 && !story.beacon) {
+  if (!hasBoss && rawCh >= storyChapterIndex('beacon') && !story.beacon) {
     story.cores = new Array(total).fill(true);
   }
   if (story.beacon) story.cores = new Array(total).fill(true);
+  const chBoss = storyChapterIndex('boss');
   if (story.bossDefeated) {
     story.beacon = true;
-    story.ch = STORY_CHAPTERS.length;
+    story.ch = Math.max(story.ch, chBoss + 1);
     story.bossHp = 0;
-    story.ended = true;
   } else {
-    story.ended = false;
-    if (story.beacon) story.ch = Math.max(story.ch, STORY_CHAPTERS.length - 1);
-    if (story.ch > STORY_CHAPTERS.length - 1) story.ch = STORY_CHAPTERS.length - 1;
+    if (story.beacon) story.ch = Math.max(story.ch, storyChapterIndex('beacon') + 1);
+    if (story.ch > chBoss) story.ch = chBoss;
     if (story.bossHp <= 0) story.bossHp = BOSS_MAX_HP;
   }
+  if (story.ch >= STORY_CHAPTERS.length) { story.ch = STORY_CHAPTERS.length; story.ended = true; }
+  else story.ended = false;
   storyChipKey = '';
   if (storyPanelOpen) renderStoryPanel();
   syncStoryUI();
@@ -3397,7 +3448,9 @@ function showStoryEnding() {
       + '<span>✨ 星核 ' + storyCoreTotal() + '/' + storyCoreTotal() + '</span>'
       + '<span>💫 星光碎片 ' + inv.shard + '</span>'
       + '<span>💠 蚀星 ' + inv.eclipse + '</span>'
-      + '<span>👾 ' + BOSS_NAME + ' 已击败</span>';
+      + '<span>🌋 火云山石 ' + inv.firestone + '</span>'
+      + '<span>👾 ' + BOSS_NAME + ' 已击败</span>'
+      + '<span>🌋 ' + BOSS2_NAME + ' 已击败</span>';
   }
   storyEndEl.hidden = false;
   keys.clear();
@@ -4873,8 +4926,8 @@ INTERACTABLES.push({
   x: BEACON.x, z: BEACON.z, r: 1.45,
   zone: () => state.world === 'isle' && !pcMc && !tutorial.active,
   active: () => !storyEndOpen && (
-    (story.ch === STORY_CHAPTERS.length - 2 && !story.beacon) ||
-    (story.bossDefeated && story.ch >= STORY_CHAPTERS.length - 1)
+    (story.ch === storyChapterIndex('beacon') && !story.beacon) ||
+    (story.bossDefeated && story.ch >= storyChapterIndex('boss'))
   ),
   label: () => {
     if (story.bossDefeated) {
@@ -5480,6 +5533,7 @@ function netSendEmote(key) {
   if (net.status !== 'on' || !net.room) { toast('先进房间再发哦'); return false; }
   netSend({ t: 'emote', e: key });
   toast('你' + em.self + ' ' + em.icon);
+  achieve('emote');
   return true;
 }
 // 晚进房间的人：把本端岛上放下的方块 / 砍倒的树发过去（只走能发大消息的通道，怕超大就截断）
@@ -6008,6 +6062,7 @@ function equipArmor(id) {
   invUIUpdate();
   sfx('craft');
   toast((prev ? '已换上 ' : '装备了 ') + def.name + '（' + def.armor.qualityName + ' · 减伤 ' + def.armor.defense + '%）');
+  achieve('armor');
   return true;
 }
 function unequipArmor(slot) {
@@ -8072,7 +8127,7 @@ function craftDo(id) {
   if (r.gives.starSword) { starSwordCrafted = true; toast('打造出蚀星剑！🗡'); }
   if (r.gives.starPick) { starPickCrafted = true; toast('打造出蚀星镐！⛏'); }
   if (r.gives.starAxe) { starAxeCrafted = true; toast('打造出蚀星斧！🪓'); }
-  if (r.gives.portal) invAdd('portal', r.gives.portal);
+  if (r.gives.portal) { invAdd('portal', r.gives.portal); story.portalMade = true; achieve('portal'); }
   if (r.gives.forge) invAdd('forge', r.gives.forge);
   syncToolLabels();
   if (r.once) r.done = true;
@@ -8214,6 +8269,8 @@ function forgeDo(id) {
     equipRender();
     invUIUpdate();
   } else return;
+  story.fireForged = true;
+  achieve('forge');
   invSync();
   invUIUpdate();
   forgeRender();
@@ -11281,6 +11338,7 @@ function collectSave() {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
       bossDefeated: story.bossDefeated, bossHp: story.bossHp,
+      portalMade: story.portalMade, fireVisited: story.fireVisited, fireBossDefeated: story.fireBossDefeated, fireForged: story.fireForged,
     },
     equip: { helmet: equip.helmet, chest: equip.chest, legs: equip.legs, boots: equip.boots },
   };
@@ -11458,7 +11516,7 @@ function applySave(s) {
     }
   }
   // 主线进度（旧存档没有 story 时从第一章开始，已完成的进度会自动追上）
-  loadStoryFromSave(s.story);
+  loadStoryFromSave(s.story, s.placed);
   syncJournalUI();
   syncUI();
   if (s.player && state.world === 'mc') {
@@ -11864,6 +11922,7 @@ window.__isle = {
       ch: story.ch, cores: story.cores.slice(), beacon: story.beacon, ended: story.ended,
       introSeen: story.introSeen, islandVisited: story.islandVisited, driftBoosted: story.driftBoosted,
       bossDefeated: story.bossDefeated, bossHp: story.bossHp, boss2Hp,
+      portalMade: story.portalMade, fireVisited: story.fireVisited, fireBossDefeated: story.fireBossDefeated, fireForged: story.fireForged,
       shards: inv.shard,
       eclipses: inv.eclipse,
     };
