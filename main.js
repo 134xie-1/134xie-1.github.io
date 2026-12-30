@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.2';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.2';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.3';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.3';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -4960,6 +4960,17 @@ function updatePrompt() {
     setPrompt({ label: () => '使用锻造台', act: () => openForgePanel() });
     return;
   }
+  // 站得近也能用：不要求瞄准得很准，靠近放下的传送门 / 锻造台就出现提示
+  if (state.world === 'isle' && state.dim === 0) {
+    if (nearestPlacedBlock('portal', 1.85)) {
+      setPrompt({ label: () => '🔥 进入火云维度（第三维度）', act: () => enterFireDim() });
+      return;
+    }
+    if (nearestPlacedBlock('forge', 1.95)) {
+      setPrompt({ label: () => '使用锻造台', act: () => openForgePanel() });
+      return;
+    }
+  }
   // 我的世界世界没有门/花这些可交互物，使用按钮隐藏
   if (state.world === 'mc') {
     setPrompt(null);
@@ -4992,6 +5003,22 @@ function updatePrompt() {
   } else {
     setPrompt(null);
   }
+}
+// 找附近放下的某种方块（靠近就能交互，不要求瞄准）
+function nearestPlacedBlock(mat, maxR) {
+  let best = null, bestScore = -Infinity;
+  const fwdX = Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
+  for (const b of blocks) {
+    if (!b.alive || b.mat !== mat) continue;
+    if (b.world && b.world !== state.world) continue;
+    const dx = b.x - player.x, dz = b.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d > maxR) continue;
+    const facing = d > 1e-4 ? (dx * fwdX + dz * fwdZ) / d : 0;
+    const score = (1 - d / maxR) + facing * 0.3;
+    if (score > bestScore) { bestScore = score; best = b; }
+  }
+  return best;
 }
 function trigger() {
   if (pcPageOpen || phoneOpen) return;
@@ -5179,7 +5206,9 @@ const NET_BROKER_URLS = [
   { kind: 'mqtt', url: 'wss://broker.emqx.io:8084/mqtt' },
   { kind: 'mqtt', url: 'wss://test.mosquitto.org:8081' },
   { kind: 'mqtt', url: 'wss://mqtt.eclipseprojects.io/mqtt' },
+  { kind: 'mqtt', url: 'wss://broker.hivemq.com:8884/mqtt' },
   { kind: 'ntfy', url: null },
+  { kind: 'local', url: null }, // 同设备多标签页：BroadcastChannel 直连
 ];
 const NET_PREFIX = 'dshisle-v1-';
 const PEER_COLORS = ['#5b7bd5', '#3fae7a', '#e0a23f', '#b0589e', '#4db6c9'];
@@ -5217,6 +5246,9 @@ const netLinkInput = document.getElementById('netLinkInput');
 const netCodeInput = document.getElementById('netCodeInput');
 const netPlayersEl = document.getElementById('netPlayers');
 const netCloseBtn = document.getElementById('netCloseBtn');
+const netEmotesBox = document.getElementById('netEmotes');
+const peerTagsEl = document.getElementById('peerTags');
+const peerTagMap = new Map();
 
 function netTopic() {
   return NET_PREFIX + net.room;
@@ -5257,6 +5289,7 @@ function netRenderUI() {
   const on = net.status === 'on';
   netCreateBox.hidden = on;
   netRoomBox.hidden = !on;
+  if (netEmotesBox) netEmotesBox.hidden = !on;
   if (on) {
     netCodeLabel.textContent = net.room;
     netLinkInput.value = netInviteLink();
@@ -5298,6 +5331,7 @@ function netAddPeer(id, name, color) {
     color: color || 0,
     x: 0, z: 0, yaw: 0, jy: 0, mv: false, sw: false, sc: false,
     dx: 0, dz: 0, dyaw: 0,
+    tool: 'hand', atkAt: 0, atkPrev: false, emote: null,
     mesh: makeGhostMeshes(color || 0),
     last: performance.now(),
   });
@@ -5344,16 +5378,49 @@ function netHandleMessage(topic, payload) {
       hp.last = performance.now();
       if (msg.name) hp.name = msg.name;
     }
-    if (isNew || newSession) netReplyHello();
+    if (isNew || newSession) { netReplyHello(); netWorldSyncSoon(); }
   } else if (msg.t === 'pos') {
     const pr = net.peers.get(msg.id);
     if (!pr) { netReplyHello(); return; }
     pr.x = msg.x; pr.z = msg.z; pr.yaw = msg.yaw; pr.jy = msg.jy || 0;
     pr.mv = !!msg.mv; pr.sw = !!msg.sw; pr.sc = !!msg.sc;
     pr.w = msg.w || pr.w || 'isle';
+    pr.tool = msg.tl || 'hand';
+    if (msg.at && !pr.atkPrev) pr.atkAt = performance.now();
+    pr.atkPrev = !!msg.at;
     pr.last = performance.now();
   } else if (msg.t === 'bye') {
     netRemovePeer(msg.id);
+  } else if (msg.t === 'emote') {
+    const pr = net.peers.get(msg.id);
+    const em = EMOTES[msg.e];
+    if (!pr || !em) return;
+    pr.emote = { e: msg.e, until: performance.now() + 2600 };
+    toast(pr.name + ' ' + em.text + ' ' + em.icon);
+  } else if (msg.t === 'world') {
+    // 晚进房间的玩家：把房主岛上已经放下的方块 / 砍倒的树同步过去
+    if (msg.w && msg.w !== state.world) return;
+    if (state.world !== 'isle') return;
+    let added = 0;
+    if (Array.isArray(msg.placed)) {
+      for (const q of msg.placed) {
+        if (!q || !BLOCK_MATS[q.mat] || !BLOCK_MATS[q.mat].place) continue;
+        if (!Number.isFinite(q.x) || !Number.isFinite(q.y) || !Number.isFinite(q.z)) continue;
+        if (Math.abs(q.x) > 60 || Math.abs(q.z) > 60 || Math.abs(q.y) > 30) continue;
+        if (blockByKey(blockKey(q.x, q.y, q.z))) continue;
+        pushBlock({ x: q.x, y: q.y, z: q.z, mat: q.mat, hp: BLOCK_MATS[q.mat].hp, dmg: 0, alive: true, respawnAt: 0, world: 'isle' }, true);
+        added++;
+      }
+    }
+    if (Array.isArray(msg.trees)) {
+      let cut = false;
+      for (const i of msg.trees) {
+        const tr = TREES[i];
+        if (tr && tr.alive) { tr.alive = false; tr.respawnAt = performance.now() + TREE_RESPAWN_MS; cut = true; }
+      }
+      if (cut) rebuildTreeMesh();
+    }
+    if (added > 0) toast('已同步好友岛上的 ' + added + ' 个方块');
   } else if (msg.t === 'im') {
     imHandleIncoming(msg);
   } else if (msg.t === 'tree') {
@@ -5396,6 +5463,57 @@ function netHandleMessage(topic, payload) {
   } else if (msg.t === 'die') {
     toast((msg.name || '某人') + ' 被击倒了');
   }
+}
+function netKinds() {
+  return [...new Set(net.conns.filter((c) => c.alive).map((c) => (c.kind === 'ntfy' ? 'ntfy' : (c.kind === 'local' ? '本机' : 'mqtt'))))];
+}
+// 快捷表情：发给房间里的朋友，头顶会冒出对应表情 + 提示
+const EMOTES = {
+  wave: { icon: '👋', text: '向你挥了挥手', self: '向朋友挥了挥手' },
+  heart: { icon: '❤️', text: '向你比了个心', self: '向朋友比了个心' },
+  laugh: { icon: '😄', text: '哈哈大笑', self: '哈哈大笑' },
+  like: { icon: '👍', text: '给你点了个赞', self: '给朋友点了个赞' },
+};
+function netSendEmote(key) {
+  const em = EMOTES[key];
+  if (!em) return false;
+  if (net.status !== 'on' || !net.room) { toast('先进房间再发哦'); return false; }
+  netSend({ t: 'emote', e: key });
+  toast('你' + em.self + ' ' + em.icon);
+  return true;
+}
+// 晚进房间的人：把本端岛上放下的方块 / 砍倒的树发过去（只走能发大消息的通道，怕超大就截断）
+let netWorldTimer = 0;
+let netWorldSentAt = 0;
+function netWorldSnapshot() {
+  const placed = [];
+  for (const b of blocks) {
+    if (!b.alive || b.mc || !b.dynamic) continue;
+    if (b.world && b.world !== 'isle') continue;
+    if (!BLOCK_MATS[b.mat] || !BLOCK_MATS[b.mat].place) continue;
+    if (b.mat === 'chest') continue; // 箱子里的东西不跨端同步
+    placed.push({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), z: +b.z.toFixed(3), mat: b.mat });
+    if (placed.length >= 160) break;
+  }
+  const trees = [];
+  for (const tr of TREES) if (!tr.alive) trees.push(tr.i);
+  return { w: 'isle', placed, trees };
+}
+function netSendWorld() {
+  if (net.status !== 'on' || !net.room) return;
+  const now = performance.now();
+  if (now - netWorldSentAt < 800) return;
+  netWorldSentAt = now;
+  const snap = netWorldSnapshot();
+  if (!snap.placed.length && !snap.trees.length) return;
+  netSend(Object.assign({ t: 'world' }, snap), { onlyMqtt: true });
+}
+function netWorldSyncSoon() {
+  if (netWorldTimer) return;
+  netWorldTimer = setTimeout(() => {
+    netWorldTimer = 0;
+    netSendWorld();
+  }, 420 + Math.random() * 380);
 }
 function netDisconnect(quiet) {
   netAnnounced = false;
@@ -5469,7 +5587,9 @@ function netStartConnections() {
     };
     const m = def.kind === 'ntfy'
       ? ntfyConnect(netTopic(), { onOpen, onMessage, onClose, onError: () => {} })
-      : mqttConnect(def.url, { onOpen, onMessage, onClose, onError: () => {} });
+      : (def.kind === 'local'
+        ? localConnect(netTopic(), { onOpen, onMessage, onClose, onError: () => {} })
+        : mqttConnect(def.url, { onOpen, onMessage, onClose, onError: () => {} }));
     conn.m = m;
     conns.push(conn);
   }
@@ -5563,7 +5683,8 @@ setInterval(() => {
   const now = performance.now();
   if (now - net.lastPos < 150) return;
   // 位置没变化就降频：每 2.2 秒补一发心跳即可，省流量省电
-  const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0) + (riding ? 1 : 0);
+  const atkNow = swingAt && now - swingAt < 260 ? 1 : 0;
+  const sig = player.x.toFixed(2) + ',' + player.z.toFixed(2) + ',' + player.yaw.toFixed(2) + ',' + player.jumpY.toFixed(2) + ',' + (player.moving ? 1 : 0) + (player.swimming ? 1 : 0) + (riding ? 1 : 0) + ',' + curTool + ',' + atkNow;
   if (sig === net.lastPosSig && now - net.lastPosAt < 2200) return;
   net.lastPosAt = now;
   net.lastPosSig = sig;
@@ -5571,7 +5692,7 @@ setInterval(() => {
   // MQTT 通道高频同步；ntfy 有限流，约每 2 秒补发一次
   const full = now - net.lastNtfyPos > 2000;
   if (full) net.lastNtfyPos = now;
-  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, sc: riding, w: state.world }, { onlyMqtt: !full });
+  netSend({ t: 'pos', x: player.x, z: player.z, yaw: player.yaw, jy: player.jumpY, mv: player.moving, sw: player.swimming, sc: riding, w: state.world, tl: curTool, at: atkNow }, { onlyMqtt: !full });
 }, 150);
 setInterval(() => {
   if (net.status === 'on' && net.room) {
@@ -5582,8 +5703,8 @@ setInterval(() => {
     } else {
       netSend({ t: 'hello', name: net.myName, color: net.myColor, w: state.world }, { onlyMqtt: true });
     }
-    const kinds = [...new Set(net.conns.filter((c) => c.alive).map((c) => c.kind === 'ntfy' ? 'ntfy' : 'mqtt'))];
-    netStatusEl.textContent = '已连接 · 房间 ' + net.room + (kinds.length ? ' · 通道 ' + kinds.join('+') : '');
+    const kinds = netKinds();
+    netStatusEl.textContent = '已连接 · 房间 ' + net.room + ' · 在线 ' + (net.peers.size + 1) + ' 人' + (kinds.length ? ' · 通道 ' + kinds.join('+') : '');
     for (const pr of [...net.peers.values()]) {
       if (now - pr.last > 20000) netRemovePeer(pr.id);
     }
@@ -5595,8 +5716,9 @@ setInterval(() => {
       try { c.m.ping(); } catch (err) { /* ignore */ }
     }
   }
-  // 看门狗：在房间里但长时间没有任何动静 → 重建全部连接
-  if (net.status === 'on' && net.room && performance.now() - netLastAliveAt > 20000) {
+  // 看门狗：在房间里但长时间没有任何动静 → 重建全部连接（本机通道还活着时不折腾）
+  const localAlive = net.conns.some((c) => c.alive && c.kind === 'local' && c.m && c.m.alive);
+  if (net.status === 'on' && net.room && !localAlive && performance.now() - netLastAliveAt > 20000) {
     netWasDown = true;
     netStatusEl.textContent = '连接中断，正在重连…';
     toast('联机连接不稳定，正在重连…');
@@ -5618,6 +5740,15 @@ window.addEventListener('beforeunload', () => {
     try { netSend({ t: 'bye' }); } catch (err) { /* ignore */ }
   }
 });
+window.addEventListener('online', () => {
+  if (!net.room) return;
+  if (!net.conns.some((c) => c.alive && c.m && c.m.alive)) netStartConnections();
+  netSendHello();
+  toast('网络恢复了，正在重新连接联机…');
+});
+for (const btn of document.querySelectorAll('#netEmotes [data-emote]')) {
+  btn.addEventListener('click', () => netSendEmote(btn.dataset.emote));
+}
 
 // 从链接参数自动加入房间：fishapp://float-isle?room=XXXXX
 {
@@ -5819,11 +5950,13 @@ function slotsFromInv() {
   }
   invUIUpdate();
 }
+let forgeUIReady = false;
 function invUIUpdate() {
   hotBarUpdate();
   resBadgeUpdate();
   blockBarUpdate();
   if (typeof bagPanel !== 'undefined' && bagPanel && !bagPanel.hidden) bagRender();
+  if (forgeUIReady && forgePanel && !forgePanel.hidden) forgeRender();
 }
 
 const hotBarEl = document.getElementById('hotBar');
@@ -8014,8 +8147,8 @@ const FIRE_TOOLS = [
   { key: 'axe', name: '火云斧', icon: '🪓', from: '蚀星斧', star: () => starAxeCrafted, done: () => fireAxeCrafted, mark: () => { fireAxeCrafted = true; }, desc: '砍一棵树得 12 木料' },
 ];
 function forgeRender() {
-  if (!forgePanel || forgePanel.hidden) return;
-  if (forgeStoneEl) forgeStoneEl.textContent = '🌋 火云山石：' + invCount('firestone') + ' 颗';
+  if (!forgePanel) return;
+  if (forgeStoneEl) forgeStoneEl.textContent = '🌋 火云山石：' + invCount('firestone') + ' 颗' + (invCount('firestone') < FORGE_COST_ARMOR ? '（去第三维度打火云巨兽掉落）' : '');
   let html = '';
   for (const w of FIRE_TOOLS) {
     const done = w.done();
@@ -8044,8 +8177,8 @@ function forgeRender() {
 }
 function openForgePanel() {
   if (journalOpen) return;
-  forgeRender();
   forgePanel.hidden = false;
+  forgeRender();
   hideHint();
 }
 function closeForgePanel() { if (forgePanel) forgePanel.hidden = true; }
@@ -8091,7 +8224,13 @@ if (forgePanel) {
     const btn = e.target.closest('[data-forge]');
     if (btn) forgeDo(btn.dataset.forge);
   });
+  const fcard = document.querySelector('#forgePanel .net-card');
+  const fup = document.getElementById('forgeScrollUp');
+  const fdn = document.getElementById('forgeScrollDown');
+  if (fcard && fup) fup.addEventListener('click', () => { fcard.scrollTop -= 140; });
+  if (fcard && fdn) fdn.addEventListener('click', () => { fcard.scrollTop += 140; });
 }
+forgeUIReady = true;
 
 function spawnShards(b, n) {
   for (let i = 0; i < n; i++) {
@@ -8887,7 +9026,47 @@ function projectToScreen(x, y, z) {
   const h = canvas.clientHeight || window.innerHeight;
   return { x: (nx * 0.5 + 0.5) * w, y: (1 - (ny * 0.5 + 0.5)) * h };
 }
+// 联机好友头顶名牌：显示名字、表情气泡；好友离开后自动清掉
+function updatePeerTags() {
+  if (!peerTagsEl) return;
+  const now = performance.now();
+  const show = net.status !== 'off' && net.peers.size > 0 && !menuPano && state.mode === 'first' && !pcMc && !tutorial.active && !sleepAnim;
+  const seen = new Set();
+  if (show) {
+    for (const pr of net.peers.values()) {
+      if (pr.w && pr.w !== state.world) continue;
+      seen.add(pr.id);
+      let el = peerTagMap.get(pr.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'peer-tag';
+        el.innerHTML = '<span class="peer-emoji"></span><span class="peer-name"></span>';
+        peerTagsEl.appendChild(el);
+        peerTagMap.set(pr.id, el);
+      }
+      const gy = Math.max(groundAt(pr.dx, pr.dz), ghostTopUnder(pr.dx, pr.dz));
+      const topY = gy + pr.jy + (pr.sc ? 0.88 : 0.84);
+      const np = projectToScreen(pr.dx, topY, pr.dz);
+      if (!np) { el.hidden = true; continue; }
+      el.hidden = false;
+      el.style.left = np.x.toFixed(1) + 'px';
+      el.style.top = np.y.toFixed(1) + 'px';
+      const nm = el.querySelector('.peer-name');
+      if (nm.textContent !== pr.name) nm.textContent = pr.name;
+      const em = el.querySelector('.peer-emoji');
+      const active = pr.emote && now < pr.emote.until;
+      const icon = active && EMOTES[pr.emote.e] ? EMOTES[pr.emote.e].icon : '';
+      if (em.textContent !== icon) em.textContent = icon;
+      el.classList.toggle('has-emoji', !!icon);
+    }
+  }
+  for (const [id, el] of [...peerTagMap]) {
+    if (!net.peers.has(id)) { el.remove(); peerTagMap.delete(id); continue; }
+    if (!show || !seen.has(id)) el.hidden = true;
+  }
+}
 function updateWorldLabels() {
+  updatePeerTags();
   const showGuide = tutorial.active && state.world === 'isle' && !pcMc && !menuPano;
   let nameOk = false, markOk = false;
   if (showGuide) {
@@ -9471,6 +9650,27 @@ function render(time) {
         }
         drawMesh(pr.mesh.torso, base, {});
         drawMesh(pr.mesh.head, base, {});
+        // v6.3：好友也有双臂；拿着工具会显示工具，挥手/挥砍时会动
+        const nowA = performance.now();
+        const atkK = pr.atkAt ? Math.max(0, 1 - (nowA - pr.atkAt) / 260) : 0;
+        const waving = pr.emote && pr.emote.e === 'wave' && nowA < pr.emote.until;
+        const walkArm = pr.mv ? Math.sin(time * 6) * 0.5 : 0;
+        const armMeshP = pr.mesh.arm || armMesh;
+        const holdTool = pr.tool && pr.tool !== 'hand' && pr.tool !== 'build' && toolMeshes[pr.tool];
+        for (const side of [-1, 1]) {
+          let ax = 1.42 + (side === 1 ? -walkArm : walkArm);
+          if (side === 1) {
+            if (atkK > 0) ax = 1.42 - Math.sin((1 - atkK) * Math.PI) * 2.3;
+            else if (holdTool) ax = 0.68;
+            if (waving) ax = -1.4 + Math.sin(nowA / 85) * 0.4;
+          }
+          const am = M4.multiply(base, M4.multiply(M4.translate(side * 0.147, 0.405, 0), M4.rotX(ax)));
+          drawMesh(armMeshP, am, {});
+          if (side === 1 && holdTool && !waving) {
+            const tm = M4.multiply(am, M4.multiply(M4.translate(0, 0, 0.27), M4.rotX(-0.9)));
+            drawMesh(toolMeshes[pr.tool], tm, {});
+          }
+        }
       }
     }
   }
@@ -11772,6 +11972,7 @@ window.__isle = {
   completeTutorial,
   tutorialSkip,
   refreshTarget: () => { targetedBlock = state.mode === 'first' && !sleepAnim && !journalOpen ? rayTargetBlock() : null; promptKeepUntil = 0; updatePrompt(); },
+  refreshLabels: () => updateWorldLabels(),
   sitOnStool,
   standUpFromStool,
   openComputerPage,
@@ -11972,7 +12173,10 @@ window.__isle = {
   get ctrlMode() { return ctrlMode; },
   mcTap,
   get bagOpen() { return !bagPanel.hidden; },
-  netPeerInfo: () => [...net.peers.values()].map((q) => ({ name: q.name, x: q.x, z: q.z, sc: !!q.sc })),
+  netPeerInfo: () => [...net.peers.values()].map((q) => ({ id: q.id, name: q.name, x: q.x, z: q.z, sc: !!q.sc, tool: q.tool, atk: !!q.atkPrev, emote: q.emote ? q.emote.e : null })),
+  netSendEmote: (k) => netSendEmote(k),
+  netWorldSnapshot: () => netWorldSnapshot(),
+  netSendWorld: () => netSendWorld(),
   createRoom: () => netJoin(randomRoomCode()),
   joinRoom: (code) => netJoin(code),
   leaveRoom: () => netLeave(),
