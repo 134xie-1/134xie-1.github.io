@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect } from './net.js?v=6.1';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.1';
+import { mqttConnect, ntfyConnect } from './net.js?v=6.11';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.11';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2461,6 +2461,7 @@ const boss = {
   hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP, atkCd: 0, hurt: 0, atkAnim: 0, anim: 0, spawnT: 0,
   cdMeteor: 0, cdCharge: 0, cdSmash: 0, skillGap: 0,
   action: null, glow: 0,
+  moveK: 0, walkPhase: 0, _px: BOSS_SPAWN.x, _pz: BOSS_SPAWN.z, pose: null,
 };
 let bossBarKey = '';
 let bossCutFlash = false;
@@ -2802,12 +2803,21 @@ function resetBossCooldowns(fast) {
   boss.skillGap = fast ? 0.8 : 1.0;
   setBossCast('');
 }
+// 传送/重生时清掉动作状态，避免瞬移被当成“走路”
+function bossResetPose() {
+  boss.moveK = 0;
+  boss.walkPhase = 0;
+  boss._px = boss.x;
+  boss._pz = boss.z;
+  boss.pose = null;
+}
 function enterArenaForFight(showToast) {
   state.dim = 1;
   boss.action = null;
   bossFx.length = 0;
   setBossCast('');
   boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+  bossResetPose();
   if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   if (state.mode !== 'first') setMode('first');
   player.x = ARENA_SPAWN.x; player.z = ARENA_SPAWN.z; player.yaw = ARENA_SPAWN.yaw; player.pitch = 0.06;
@@ -2828,6 +2838,7 @@ function leaveArenaToMain(opts) {
   if (boss.active) {
     resetBossCooldowns(true);
     boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
+    bossResetPose();
   }
   if (state.mode !== 'first') setMode('first');
   player.x = SPAWN.x; player.z = SPAWN.z; player.yaw = SPAWN.yaw; player.pitch = 0.07;
@@ -3046,6 +3057,7 @@ function startBossSummon() {
   boss.x = BOSS_SPAWN.x; boss.z = BOSS_SPAWN.z;
   boss.hurt = 0; boss.atkAnim = 0; boss.spawnT = 0.7; boss.glow = 0;
   boss.action = null;
+  bossResetPose();
   bossFx.length = 0;
   resetBossCooldowns(false);
   bossCutFlash = false;
@@ -3074,6 +3086,7 @@ function syncBossFromStory() {
   boss.cutscene = -1;
   boss.active = false;
   boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0; boss.action = null;
+  bossResetPose();
   bossFx.length = 0;
   setBossCast('');
   if (!tutorial.active && story.beacon && !story.bossDefeated) {
@@ -3151,6 +3164,12 @@ function bossTick(dt) {
   boss.skillGap = Math.max(0, boss.skillGap - dtc);
   boss.spawnT = Math.max(0, boss.spawnT - dtc);
   boss.glow = Math.max(0, boss.glow - dtc * 1.7);
+  // 移动平滑（给行走摆动、下晶簇拖尾用）
+  const mdx = boss.x - boss._px, mdz = boss.z - boss._pz;
+  const mSp = Math.min(1, Math.hypot(mdx, mdz) / Math.max(0.001, dtc) / (BOSS_SPEED * 2.2));
+  boss.moveK += (mSp - boss.moveK) * Math.min(1, dtc * 5);
+  boss._px = boss.x; boss._pz = boss.z;
+  boss.walkPhase += dtc * (2.0 + 4.6 * boss.moveK);
   const dx = player.x - boss.x, dz = player.z - boss.z;
   const d = Math.hypot(dx, dz) || 0.001;
   const playerInArena = inArena(player.x, player.z);
@@ -7012,53 +7031,135 @@ const beaconMesh = uploadRaw(makeBeaconMesh());
 const beaconCrystalMesh = uploadRaw(makeBeaconCrystalMesh());
 const beaconBeamMesh = uploadRaw(makeBeaconBeamMesh());
 
-/* ---------- Boss「星蚀巨兽」的模型（暗紫晶石巨兽，胸口星核发光） ---------- */
-function makeBossBodyMesh() {
-  const b = miniBuilder(7751);
-  const BODY = hex('#2b2442'), BODY2 = hex('#3a3158'), ARMOR = hex('#4e4178'), ARMOR2 = hex('#625394');
-  const HORN = hex('#d9d3f4'), SPIKE = hex('#7a6bb4'), DARK = hex('#1c172e');
-  const bx = (x0, x1, y0, y1, z0, z1, col) => b.box(
-    [Math.min(x0, x1), y0, Math.min(z0, z1)], [Math.max(x0, x1), y1, Math.max(z0, z1)], col);
-  // 下半身：悬浮的晶石簇
-  addCrystal(b, 0, 0.35, 0, 0.5, 0.55, DARK, BODY2);
-  addCrystal(b, -0.42, 0.32, 0.12, 0.16, 0.42, SPIKE, BODY);
-  addCrystal(b, 0.42, 0.3, -0.1, 0.16, 0.42, SPIKE, BODY);
-  addCrystal(b, 0.05, 0.18, -0.38, 0.14, 0.36, BODY2, DARK);
-  // 躯干
-  bx(-0.56, 0.56, 0.68, 1.52, -0.36, 0.36, BODY);
-  bx(-0.44, 0.44, 0.82, 1.3, 0.36, 0.46, ARMOR);
-  bx(-0.22, 0.22, 0.9, 1.22, 0.46, 0.49, DARK);
-  bx(-0.6, 0.6, 1.34, 1.52, -0.4, 0.4, ARMOR2);
-  // 肩甲、手臂、拳头、肩刺
-  for (const s of [-1, 1]) {
-    bx(s * 0.56, s * 0.98, 1.02, 1.46, -0.32, 0.32, ARMOR);
-    bx(s * 0.66, s * 0.9, 1.42, 1.6, -0.24, 0.24, ARMOR2);
-    addCrystal(b, s * 0.8, 1.82, 0.02, 0.1, 0.28, SPIKE, HORN);
-    bx(s * 0.9, s * 1.2, 0.72, 1.22, -0.22, 0.22, BODY2);
-    bx(s * 0.95, s * 1.3, 0.36, 0.76, -0.26, 0.3, ARMOR);
-    bx(s * 1.0, s * 1.28, 0.18, 0.38, -0.18, 0.42, DARK);
-  }
-  // 头 + 角
-  bx(-0.32, 0.32, 1.55, 1.98, -0.16, 0.32, BODY);
-  bx(-0.24, 0.24, 1.58, 1.8, 0.32, 0.42, ARMOR);
-  bx(-0.18, 0.18, 1.84, 2.06, -0.02, 0.26, ARMOR2);
-  addCrystal(b, -0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
-  addCrystal(b, 0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
-  // 背后晶体
-  addCrystal(b, 0, 1.62, -0.44, 0.22, 0.5, SPIKE, BODY2);
-  addCrystal(b, -0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
-  addCrystal(b, 0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
-  return b.done();
+/* ---------- Boss「星蚀巨兽」的模型（暗紫晶石巨兽，胸口星核发光）
+   拆成分件：悬浮的下晶簇、躯干、头、左右手臂，方便做呼吸、摆头、抬手、砸地等细节动作 ---------- */
+const BOSS_LOWER_PIVOT_Y = 0.68;   // 下晶簇悬挂点（躯干底部）
+const BOSS_HEAD_PIVOT_Y = 1.54;    // 脖子
+const BOSS_HEAD_PIVOT_Z = 0.02;
+const BOSS_SHOULDER_X = 0.62;      // 肩关节
+const BOSS_SHOULDER_Y = 1.38;
+const BOSS_COL = {
+  BODY: hex('#2b2442'), BODY2: hex('#3a3158'), ARMOR: hex('#4e4178'), ARMOR2: hex('#625394'),
+  HORN: hex('#d9d3f4'), SPIKE: hex('#7a6bb4'), DARK: hex('#1c172e'),
+  CORE1: hex('#ff8be6'), CORE2: hex('#d9b6ff'), EYE: hex('#ffe3ff'), CYAN: hex('#9fe9ff'),
+};
+// 用世界坐标写零件，自动减去关节枢轴 (ox, oy, oz)，转成零件本地坐标
+function bossPartBuilder(seed, ox, oy, oz) {
+  const b = miniBuilder(seed);
+  const X = (x0, x1, y0, y1, z0, z1, col) => b.box(
+    [Math.min(x0, x1) - ox, y0 - oy, Math.min(z0, z1) - oz],
+    [Math.max(x0, x1) - ox, y1 - oy, Math.max(z0, z1) - oz], col);
+  const C = (cx, cy, cz, rx, ry, colA, colB) => addCrystal(b, cx - ox, cy - oy, cz - oz, rx, ry, colA, colB);
+  return { X, C, done: () => b.done() };
 }
-function makeBossGlowMesh() {
-  const b = miniBuilder(7753);
-  const CORE1 = hex('#ff8be6'), CORE2 = hex('#d9b6ff'), EYE = hex('#ffe3ff'), CYAN = hex('#9fe9ff');
-  addCrystal(b, 0, 1.06, 0.5, 0.17, 0.2, CORE1, CORE2);
-  b.box([-0.2, 1.78, 0.42], [-0.07, 1.87, 0.45], EYE);
-  b.box([0.07, 1.78, 0.42], [0.2, 1.87, 0.45], EYE);
-  for (const s of [-1, 1]) addCrystal(b, s * 0.42, 2.28, 0.06, 0.055, 0.12, CYAN, CORE2);
-  addCrystal(b, 0, 2.42, 0.04, 0.07, 0.15, CORE1, CYAN);
-  return b.done();
+function makeBossLowerMesh() {
+  const { C, done } = bossPartBuilder(7755, 0, BOSS_LOWER_PIVOT_Y, 0);
+  const { BODY, BODY2, HORN, SPIKE, DARK } = BOSS_COL;
+  // 悬浮的晶石簇
+  C(0, 0.35, 0, 0.5, 0.55, DARK, BODY2);
+  C(-0.42, 0.32, 0.12, 0.16, 0.42, SPIKE, BODY);
+  C(0.42, 0.3, -0.1, 0.16, 0.42, SPIKE, BODY);
+  C(0.05, 0.18, -0.38, 0.14, 0.36, BODY2, DARK);
+  // 外圈漂浮的小晶石（会绕着身体慢慢转）
+  C(-0.64, 0.1, -0.24, 0.09, 0.22, SPIKE, HORN);
+  C(0.66, 0.18, 0.24, 0.085, 0.2, HORN, SPIKE);
+  C(0.16, -0.02, 0.46, 0.1, 0.2, BODY2, SPIKE);
+  C(-0.18, -0.08, -0.54, 0.075, 0.17, HORN, BODY2);
+  return done();
+}
+function makeBossLowerGlowMesh() {
+  const { C, done } = bossPartBuilder(7757, 0, BOSS_LOWER_PIVOT_Y, 0);
+  const { CORE1, CORE2, CYAN } = BOSS_COL;
+  C(0, 0.1, 0.44, 0.075, 0.12, CORE1, CYAN);
+  C(-0.68, 0.04, 0.1, 0.038, 0.085, CYAN, CORE2);
+  C(0.52, 0.02, -0.4, 0.038, 0.085, CORE2, CORE1);
+  return done();
+}
+function makeBossBodyMesh() {
+  const { X, C, done } = bossPartBuilder(7751, 0, 0, 0);
+  const { BODY, BODY2, ARMOR, ARMOR2, HORN, SPIKE, DARK } = BOSS_COL;
+  // 躯干
+  X(-0.56, 0.56, 0.68, 1.52, -0.36, 0.36, BODY);
+  X(-0.44, 0.44, 0.82, 1.3, 0.36, 0.46, ARMOR);
+  X(-0.22, 0.22, 0.9, 1.22, 0.46, 0.49, DARK);
+  X(-0.6, 0.6, 1.34, 1.52, -0.4, 0.4, ARMOR2);
+  X(-0.3, 0.3, 0.7, 0.86, 0.34, 0.44, ARMOR2); // 腰部护甲
+  // 肩甲、肩刺、肋部晶石
+  for (const s of [-1, 1]) {
+    X(s * 0.56, s * 0.98, 1.02, 1.46, -0.32, 0.32, ARMOR);
+    X(s * 0.66, s * 0.9, 1.42, 1.6, -0.24, 0.24, ARMOR2);
+    C(s * 0.8, 1.82, 0.02, 0.1, 0.28, SPIKE, HORN);
+    C(s * 0.86, 1.32, 0.28, 0.07, 0.15, SPIKE, HORN);
+    C(s * 0.5, 1.02, 0.3, 0.075, 0.15, SPIKE, BODY2);
+  }
+  // 背后晶体
+  C(0, 1.62, -0.44, 0.22, 0.5, SPIKE, BODY2);
+  C(-0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
+  C(0.38, 1.5, -0.4, 0.12, 0.3, BODY2, SPIKE);
+  return done();
+}
+function makeBossBodyGlowMesh() {
+  const { X, C, done } = bossPartBuilder(7753, 0, 0, 0);
+  const { CORE1, CORE2, CYAN } = BOSS_COL;
+  // 胸口星核 + 向下延伸的发光裂纹
+  C(0, 1.06, 0.5, 0.17, 0.2, CORE1, CORE2);
+  X(-0.03, 0.03, 0.84, 0.95, 0.492, 0.505, CYAN);
+  X(-0.13, -0.05, 0.88, 0.92, 0.492, 0.505, CORE2);
+  X(0.05, 0.12, 0.84, 0.88, 0.492, 0.505, CORE1);
+  return done();
+}
+function makeBossHeadMesh() {
+  const { X, C, done } = bossPartBuilder(7761, 0, BOSS_HEAD_PIVOT_Y, BOSS_HEAD_PIVOT_Z);
+  const { BODY, ARMOR, ARMOR2, HORN, SPIKE, DARK } = BOSS_COL;
+  // 头 + 护甲
+  X(-0.32, 0.32, 1.55, 1.98, -0.16, 0.32, BODY);
+  X(-0.24, 0.24, 1.58, 1.8, 0.32, 0.42, ARMOR);
+  X(-0.18, 0.18, 1.84, 2.06, -0.02, 0.26, ARMOR2);
+  // 眉骨、下巴、脸颊甲片
+  X(-0.3, 0.3, 1.9, 1.97, 0.28, 0.44, ARMOR2);
+  X(-0.16, 0.16, 1.5, 1.62, 0.14, 0.38, DARK);
+  for (const s of [-1, 1]) {
+    X(s * 0.3, s * 0.42, 1.7, 1.96, -0.04, 0.2, ARMOR);
+    C(s * 0.38, 1.86, 0.05, 0.055, 0.16, SPIKE, HORN);
+    C(s * 0.2, 1.56, 0.36, 0.045, 0.12, HORN, SPIKE);
+  }
+  // 双角
+  C(-0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
+  C(0.24, 2.18, 0.08, 0.08, 0.3, HORN, SPIKE);
+  return done();
+}
+function makeBossHeadGlowMesh() {
+  const { X, C, done } = bossPartBuilder(7763, 0, BOSS_HEAD_PIVOT_Y, BOSS_HEAD_PIVOT_Z);
+  const { CORE1, CORE2, EYE, CYAN } = BOSS_COL;
+  X(-0.2, -0.07, 1.78, 1.87, 0.42, 0.46, EYE);
+  X(0.07, 0.2, 1.78, 1.87, 0.42, 0.46, EYE);
+  X(-0.11, 0.11, 1.6, 1.66, 0.422, 0.442, CORE1); // 嘴里透出的光
+  C(-0.42, 2.28, 0.06, 0.055, 0.12, CYAN, CORE2);
+  C(0.42, 2.28, 0.06, 0.055, 0.12, CYAN, CORE2);
+  C(0, 2.42, 0.04, 0.07, 0.15, CORE1, CYAN);
+  return done();
+}
+function makeBossArmMesh(s) {
+  const { X, C, done } = bossPartBuilder(s > 0 ? 7765 : 7767, s * BOSS_SHOULDER_X, BOSS_SHOULDER_Y, 0);
+  const { BODY2, ARMOR, ARMOR2, HORN, SPIKE, DARK } = BOSS_COL;
+  X(s * 0.9, s * 1.2, 0.72, 1.22, -0.22, 0.22, BODY2);    // 上臂
+  X(s * 0.86, s * 1.24, 1.1, 1.24, -0.25, 0.25, ARMOR2);  // 臂环
+  X(s * 0.95, s * 1.3, 0.36, 0.76, -0.26, 0.3, ARMOR);    // 前臂
+  X(s * 0.98, s * 1.32, 0.36, 0.46, -0.28, 0.32, ARMOR2); // 腕甲
+  X(s * 1.0, s * 1.28, 0.18, 0.38, -0.18, 0.42, DARK);    // 拳头
+  X(s * 1.02, s * 1.1, 0.16, 0.3, 0.42, 0.56, HORN);      // 指爪
+  X(s * 1.12, s * 1.2, 0.16, 0.3, 0.42, 0.58, HORN);
+  X(s * 1.21, s * 1.29, 0.16, 0.3, 0.42, 0.54, HORN);
+  C(s * 0.78, 0.86, -0.28, 0.07, 0.2, SPIKE, HORN);       // 肘部晶刺
+  return done();
+}
+function makeBossArmGlowMesh(s) {
+  const { X, done } = bossPartBuilder(s > 0 ? 7769 : 7771, s * BOSS_SHOULDER_X, BOSS_SHOULDER_Y, 0);
+  const { CORE1, CORE2, CYAN } = BOSS_COL;
+  X(s * 1.02, s * 1.2, 0.54, 0.6, 0.296, 0.316, CYAN);   // 前臂符文
+  X(s * 1.04, s * 1.18, 0.66, 0.7, 0.296, 0.316, CORE1);
+  X(s * 1.06, s * 1.22, 0.25, 0.31, 0.42, 0.45, CORE2);  // 拳头星核
+  return done();
 }
 function makeBigBeamMesh() {
   const b = miniBuilder(7755);
@@ -7069,7 +7170,15 @@ function makeBigBeamMesh() {
   return b.done();
 }
 const bossBodyMesh = uploadRaw(makeBossBodyMesh());
-const bossGlowMesh = uploadRaw(makeBossGlowMesh());
+const bossBodyGlowMesh = uploadRaw(makeBossBodyGlowMesh());
+const bossLowerMesh = uploadRaw(makeBossLowerMesh());
+const bossLowerGlowMesh = uploadRaw(makeBossLowerGlowMesh());
+const bossHeadMesh = uploadRaw(makeBossHeadMesh());
+const bossHeadGlowMesh = uploadRaw(makeBossHeadGlowMesh());
+const bossArmMeshR = uploadRaw(makeBossArmMesh(1));
+const bossArmMeshL = uploadRaw(makeBossArmMesh(-1));
+const bossArmGlowMeshR = uploadRaw(makeBossArmGlowMesh(1));
+const bossArmGlowMeshL = uploadRaw(makeBossArmGlowMesh(-1));
 const bigBeamMesh = uploadRaw(makeBigBeamMesh());
 
 /* ---------- v6.1：第二维度「蚀星维度」、传送石碑与 Boss 技能特效模型 ---------- */
@@ -8394,8 +8503,211 @@ function drawBossFx(time) {
   }
 }
 
+
+/* ---------- Boss 的细节动作：分件姿态（待机 / 行走 / 被击中 / 普通攻击 / 陨石 / 冲撞 / 爆砸） ---------- */
+function bossPose(time) {
+  const act = boss.action;
+  const pose = {
+    lift: 0, lean: 0, roll: 0, twist: 0, extra: 1, bxShake: 0, bzShake: 0, lunge: 0,
+    headX: 0, headY: 0,
+    armRX: 0.06, armLX: 0.06, armROut: 0.14, armLOut: 0.14,
+    lowerDy: 0, lowerSpin: time * 0.42, lowerTiltX: 0, glow: 0,
+  };
+  const idle = time * 1.7;
+  const mv = act ? 0 : boss.moveK;
+  const wp = boss.walkPhase;
+  // 待机：双臂轻摆；行走：双臂前后摆动、身体左右轻晃
+  pose.armRX = 0.06 + Math.sin(idle) * 0.08 + Math.sin(wp) * 0.55 * mv;
+  pose.armLX = 0.06 + Math.sin(idle + 1.1) * 0.08 - Math.sin(wp) * 0.55 * mv;
+  pose.armROut = 0.14 + Math.sin(idle + 0.7) * 0.03;
+  pose.armLOut = 0.14 + Math.sin(idle + 1.9) * 0.03;
+  pose.lean = Math.sin(wp * 0.5) * 0.03 * mv;
+  pose.roll = Math.sin(wp) * 0.05 * mv;
+  pose.twist = Math.sin(wp) * 0.08 * mv;
+  pose.lowerDy = Math.sin(time * 1.7 - 0.9) * 0.055 - mv * 0.05;
+  pose.lowerTiltX = Math.sin(idle - 0.7) * 0.05 + mv * 0.12;
+  pose.lowerSpin += Math.sin(wp) * 0.35 * mv;
+  pose.glow = 0.12 + 0.1 * Math.sin(time * 2.3);
+  // 头部转向玩家、低头看你
+  const pdx = player.x - boss.x, pdz = player.z - boss.z;
+  const pd = Math.hypot(pdx, pdz) || 0.001;
+  const th = Math.PI - boss.yaw;
+  const c = Math.cos(th), s = Math.sin(th);
+  const lx = c * pdx - s * pdz, lz = s * pdx + c * pdz;
+  let hy = Math.atan2(lx, lz);
+  if (hy > 0.6) hy = 0.6; else if (hy < -0.6) hy = -0.6;
+  const eyeH = player.ground + EYE + player.jumpY;
+  const headH = ARENA_Y + 0.34 + 1.7 * 1.16;
+  let hp = Math.atan2(headH - eyeH, Math.max(0.9, pd)) * 0.7;
+  if (hp > 0.42) hp = 0.42; else if (hp < -0.12) hp = -0.12;
+  pose.headY = hy * 0.8;
+  pose.headX = hp + Math.sin(wp * 2) * 0.025 * mv;
+
+  // 被击中：身体后仰、头一缩、双臂张开
+  if (boss.hurt > 0) {
+    const hp2 = Math.min(1, boss.hurt / 0.28);
+    pose.lean -= 0.15 * hp2;
+    pose.headX -= 0.22 * hp2;
+    pose.armRX += 0.28 * hp2; pose.armLX += 0.28 * hp2;
+    pose.armROut += 0.22 * hp2; pose.armLOut += 0.22 * hp2;
+    pose.lowerTiltX -= 0.1 * hp2;
+    pose.glow = 1;
+  }
+  // 出场：下晶簇快速旋成一团、身体从低处升起
+  if (boss.spawnT > 0) {
+    const sp = boss.spawnT / 0.7;
+    pose.lowerSpin += sp * sp * 9;
+    pose.lowerDy += sp * 0.5;
+    pose.headX += sp * 0.25;
+  }
+  // 普通攻击：右臂后拉 → 向前劈下，身体拧转
+  if (boss.atkAnim > 0) {
+    const p = 1 - boss.atkAnim / 0.35;
+    const wind = p < 0.3 ? p / 0.3 : Math.max(0, 1 - (p - 0.3) / 0.3);
+    const strike = p < 0.3 ? 0 : Math.sin(Math.min(1, (p - 0.3) / 0.7) * Math.PI);
+    pose.armRX += 1.05 * wind - 1.8 * strike;
+    pose.armROut += 0.35 * wind + 0.12 * strike;
+    pose.armLX += 0.2 * wind - 0.4 * strike;
+    pose.armLOut += 0.12 * strike;
+    pose.twist += -0.26 * wind + 0.42 * strike;
+    pose.lean += -0.06 * wind + 0.15 * strike;
+    pose.headX += -0.08 * wind + 0.2 * strike;
+    pose.headY += 0.1 * wind - 0.18 * strike;
+    pose.lunge = Math.sin(p * Math.PI) * 0.3;
+    pose.glow += 0.3 * wind + 0.45 * strike;
+    pose.lowerSpin += Math.sin(p * Math.PI) * 0.8;
+  }
+  if (act) {
+    if (act.type === 'meteor') {
+      // 陨石砸击：双臂举过头顶、仰头望天、下晶簇急转，结束时放下
+      const up = Math.min(1, act.t / 0.22);
+      const down = Math.min(1, Math.max(0, (act.dur - act.t) / 0.35));
+      const k = Math.min(up, down);
+      const quiver = Math.sin(time * 11) * 0.06 * k;
+      pose.armRX += -2.35 * k + quiver;
+      pose.armLX += -2.35 * k - quiver;
+      pose.armROut += 0.3 * k;
+      pose.armLOut += 0.3 * k;
+      pose.headX = pose.headX * (1 - k) - 0.36 * k;
+      pose.headY *= 1 - k;
+      pose.lift += 0.14 + Math.sin(time * 6) * 0.08;
+      pose.extra += 0.05 * Math.sin(time * 8);
+      pose.lean += -0.06 * k;
+      pose.glow += 1.0 * k;
+      pose.lowerSpin += act.t * (2.2 + 3.5 * k);
+      pose.lowerDy += 0.1 * k;
+      pose.lowerTiltX += 0.1 * k;
+    } else if (act.type === 'charge') {
+      if (act.phase === 'wind') {
+        // 横冲直撞蓄力：压低身子、双臂后拉、发抖
+        const e = Math.sin(Math.min(1, act.t / act.wind) * Math.PI * 0.5);
+        pose.lift -= 0.26 * e;
+        pose.lean += 0.16 + 0.12 * e;
+        pose.armRX += 1.15 * e; pose.armLX += 1.15 * e;
+        pose.armROut += 0.72 * e; pose.armLOut += 0.72 * e;
+        pose.headX += 0.22 * e;
+        pose.headY *= 1 - 0.6 * e;
+        pose.extra -= 0.04 * e;
+        pose.lowerDy += 0.12 * e;
+        pose.lowerSpin += act.t * 5.5;
+        pose.bxShake = Math.sin(time * 44) * 0.025 * e;
+        pose.glow += 0.7 * e;
+      } else if (act.phase === 'dash') {
+        // 冲刺：双臂前伸、身体前倾、下晶簇向后拖
+        pose.lean += 0.34;
+        pose.armRX += -1.3; pose.armLX += -1.3;
+        pose.armROut += 0.08; pose.armLOut += 0.08;
+        pose.headX += 0.26;
+        pose.headY *= 0.25;
+        pose.lowerTiltX += 0.3;
+        pose.lowerDy += 0.02;
+        pose.lowerSpin += act.t * 7;
+        pose.glow += 0.85;
+      } else {
+        const e = Math.max(0, 1 - act.t / act.recover);
+        pose.lean += 0.34 * e;
+        pose.armRX += -1.3 * e; pose.armLX += -1.3 * e;
+        pose.headX += 0.26 * e;
+        pose.lowerTiltX += 0.3 * e;
+        pose.glow += 0.35 * e;
+      }
+    } else if (act.type === 'smash') {
+      if (act.phase === 'wind') {
+        // 野蛮爆砸蓄力：双臂高举、身体后仰、越举越高
+        const p = Math.min(1, act.t / act.wind);
+        const e = Math.sin(Math.min(1, p * 1.12) * Math.PI * 0.5);
+        pose.lift += e * 0.82;
+        pose.extra += p * 0.12;
+        pose.armRX += -2.65 * e; pose.armLX += -2.65 * e;
+        pose.armROut += 0.36 * e; pose.armLOut += 0.36 * e;
+        pose.lean += -0.12 * e;
+        pose.headX = pose.headX * (1 - 0.7 * e) - 0.12 * e;
+        pose.headY *= 1 - 0.7 * e;
+        pose.lowerDy += 0.16 * e;
+        pose.lowerSpin += act.t * 5;
+        pose.glow += 1.0 * e;
+      } else {
+        // 砸下：双臂猛地砸向地面，再慢慢收回
+        const p = Math.min(1, act.t / act.recover);
+        const slamE = Math.min(1, p / 0.22);
+        const retE = p < 0.35 ? 0 : Math.min(1, (p - 0.35) / 0.65);
+        const armAng = (-2.65 + 1.8 * slamE) * (1 - retE);
+        pose.lift += -0.08 * (1 - p);
+        pose.extra += 1.12 - 0.12 * p;
+        pose.armRX += armAng; pose.armLX += armAng;
+        pose.armROut += 0.36 * (1 - retE); pose.armLOut += 0.36 * (1 - retE);
+        pose.lean += -0.12 * (1 - slamE) + 0.26 * slamE * (1 - retE * 0.7);
+        pose.headX = pose.headX * (1 - slamE) + (0.32 * slamE) * (1 - retE * 0.6);
+        pose.lowerDy -= 0.06 * slamE * (1 - p);
+        pose.glow += 1.0 * (1 - retE);
+      }
+    }
+  }
+  return pose;
+}
+function drawBoss(time) {
+  const gy = groundAt(boss.x, boss.z);
+  const pose = bossPose(time);
+  boss.pose = pose;
+  const bob = Math.sin(time * 1.7) * 0.055 + Math.sin(time * 2.9 + 1.2) * 0.02;
+  const grow = boss.spawnT > 0 ? 1 - 0.55 * (boss.spawnT / 0.7) : 1;
+  const sc = 1.16 * grow * pose.extra;
+  let root = M4.model(boss.x + pose.bxShake, gy + 0.34 + bob + pose.lift, boss.z + pose.bzShake, Math.PI - boss.yaw, sc);
+  if (pose.lean) root = M4.multiply(root, M4.rotX(pose.lean));
+  if (pose.roll) root = M4.multiply(root, M4.rotZ(pose.roll));
+  if (pose.twist) root = M4.multiply(root, M4.model(0, 0, 0, pose.twist, 1));
+  if (pose.lunge) root = M4.multiply(root, M4.translate(0, 0, pose.lunge));
+  const bodyGlow = Math.max(boss.hurt > 0 ? 0.62 : 0, Math.min(0.85, 0.12 + boss.glow * 0.8 + pose.glow * 0.35 + (boss.action ? 0.15 : 0)));
+  // 悬浮下晶簇：绕身体中轴慢慢旋转、上下浮动
+  let lm = M4.multiply(root, M4.translate(0, BOSS_LOWER_PIVOT_Y + pose.lowerDy, 0));
+  if (pose.lowerSpin) lm = M4.multiply(lm, M4.model(0, 0, 0, pose.lowerSpin, 1));
+  if (pose.lowerTiltX) lm = M4.multiply(lm, M4.rotX(pose.lowerTiltX));
+  drawMesh(bossLowerMesh, lm, { emissive: bodyGlow });
+  drawMesh(bossLowerGlowMesh, lm, { emissive: 1 });
+  // 躯干
+  drawMesh(bossBodyMesh, root, { emissive: bodyGlow });
+  drawMesh(bossBodyGlowMesh, root, { emissive: 1 });
+  // 头：平时盯着玩家，施法时抬头 / 低头
+  let hm = M4.multiply(root, M4.translate(0, BOSS_HEAD_PIVOT_Y, BOSS_HEAD_PIVOT_Z));
+  if (pose.headY) hm = M4.multiply(hm, M4.model(0, 0, 0, pose.headY, 1));
+  if (pose.headX) hm = M4.multiply(hm, M4.rotX(pose.headX));
+  drawMesh(bossHeadMesh, hm, { emissive: bodyGlow });
+  drawMesh(bossHeadGlowMesh, hm, { emissive: 1 });
+  // 双臂
+  for (const side of [-1, 1]) {
+    const out = side > 0 ? pose.armROut : pose.armLOut;
+    const ax = side > 0 ? pose.armRX : pose.armLX;
+    let am = M4.multiply(root, M4.translate(side * BOSS_SHOULDER_X, BOSS_SHOULDER_Y, 0));
+    if (out) am = M4.multiply(am, M4.rotZ(out * side));
+    if (ax) am = M4.multiply(am, M4.rotX(ax));
+    drawMesh(side > 0 ? bossArmMeshR : bossArmMeshL, am, { emissive: bodyGlow });
+    drawMesh(side > 0 ? bossArmGlowMeshR : bossArmGlowMeshL, am, { emissive: 1 });
+  }
+}
+
 function render(time) {
   const w = canvas.width;
+
   const h = canvas.height;
   if (!w || !h) return;
 
@@ -8687,40 +8999,7 @@ function render(time) {
   }
 
   // Boss「星蚀巨兽」
-  if (boss.active && state.world === 'isle' && state.dim === 1 && !pcMc && !tutorial.active) {
-    const gy = groundAt(boss.x, boss.z);
-    const act = boss.action;
-    let lift = 0, lean = 0, extra = 1, bxShake = 0, bzShake = 0;
-    if (act) {
-      if (act.type === 'smash') {
-        if (act.phase === 'wind') {
-          const p = Math.min(1, act.t / act.wind);
-          lift = Math.sin(Math.min(1, p * 1.12) * Math.PI * 0.5) * 0.82;
-          extra = 1 + p * 0.12;
-        } else {
-          const p = Math.min(1, act.t / act.recover);
-          lift = -0.08 * (1 - p);
-          extra = 1.12 - 0.12 * p;
-        }
-      } else if (act.type === 'charge') {
-        if (act.phase === 'wind') { lean = 0.16; bxShake = Math.sin(time * 44) * 0.025; }
-        else if (act.phase === 'dash') { lean = 0.34; }
-      } else if (act.type === 'meteor') {
-        lift = 0.14 + Math.sin(time * 6) * 0.08;
-        extra = 1 + 0.05 * Math.sin(time * 8);
-      }
-    }
-    const bob = Math.sin(time * 1.7) * 0.055 + Math.sin(time * 2.9 + 1.2) * 0.02;
-    const grow = boss.spawnT > 0 ? 1 - 0.55 * (boss.spawnT / 0.7) : 1;
-    const lunge = boss.atkAnim > 0 ? Math.sin(Math.min(1, (0.35 - boss.atkAnim) / 0.35) * Math.PI) * 0.3 : 0;
-    const sc = 1.16 * grow * extra;
-    let bm = M4.model(boss.x + bxShake, gy + 0.34 + bob + lift, boss.z + bzShake, Math.PI - boss.yaw, sc);
-    if (lean) bm = M4.multiply(bm, M4.rotX(lean));
-    bm = M4.multiply(bm, M4.translate(0, 0, lunge));
-    const glowAmt = boss.hurt > 0 ? 0.55 : Math.min(0.7, boss.glow + (act ? 0.28 : 0));
-    drawMesh(bossBodyMesh, bm, { emissive: glowAmt });
-    drawMesh(bossGlowMesh, bm, { emissive: 1 });
-  }
+  if (boss.active && state.world === 'isle' && state.dim === 1 && !pcMc && !tutorial.active) drawBoss(time);
 
   // 新手教程引导者 ZDY（星期四）
   if (tutorial.active && state.world === 'isle' && !pcMc) {
@@ -10840,6 +11119,15 @@ window.__isle = {
         hit: !!boss.action.hit, targets: boss.action.targets ? boss.action.targets.map((g) => ({ x: g.x, z: g.z, delay: g.delay, launched: g.launched })) : null,
       } : null, fxCount: bossFx.length,
       cast: bossCastKey,
+    };
+  },
+  get bossPose() {
+    const p = boss.pose;
+    if (!p) return null;
+    return {
+      lift: p.lift, lean: p.lean, roll: p.roll, twist: p.twist, armRX: p.armRX, armLX: p.armLX,
+      armROut: p.armROut, armLOut: p.armLOut, headX: p.headX, headY: p.headY,
+      lowerDy: p.lowerDy, lowerSpin: p.lowerSpin, lowerTiltX: p.lowerTiltX, glow: p.glow, moveK: boss.moveK,
     };
   },
   get bossConst() {
