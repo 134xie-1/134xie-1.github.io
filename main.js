@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.4';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.4';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.5';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.5';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2417,6 +2417,7 @@ const ACHIEVEMENTS = [
   { id: 'boss', icon: '👾', title: '击败星蚀巨兽', desc: '在蚀星维度击败星蚀巨兽（生命 2000）' },
   { id: 'revive', icon: '✨', title: '在灯台复活星蚀巨兽', desc: '攒够 50 枚星光碎片，回到浮空灯台复活它再打一次' },
   { id: 'armor', icon: '⛑️', title: '穿上第一件盔甲', desc: '在工作台做一件盔甲（木甲 / 石甲 / 蚀星甲），点背包里的盔甲就能穿' },
+  { id: 'spear', icon: '🔱', title: '做出长矛', desc: '在工作台做一杆长矛（4 木料 + 2 石块）；跑得越快，伤害越高' },
   { id: 'portal', icon: '🌀', title: '做出第一扇传送门', desc: '在工作台用 30 枚星光碎片 + 30 枚蚀星合成传送门' },
   { id: 'fireland', icon: '🔥', title: '踏入火云维度', desc: '把传送门放到岛上，点它进入第三维度火云维度' },
   { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', desc: '在火云维度击败火云巨兽（生命 3000）' },
@@ -2481,6 +2482,15 @@ const BOSS2_CD_CHARGE = 10;
 const BOSS2_CD_SMASH = 14;
 const BOSS2_SKILL_GAP = 1.25;
 const FIRESTONE_BOSS_DROP = 30; // 火云巨兽每次掉落的火云山石
+// v6.5 两个 Boss 各自的专属技能（每个 Boss 两个）
+const BOSS_DMG_RAY = 16;      // 星蚀巨兽 · 星蚀射线
+const BOSS_DMG_VORTEX = 18;   // 星蚀巨兽 · 引力漩涡
+const BOSS_CD_RAY = 12;
+const BOSS_CD_VORTEX = 16;
+const BOSS2_DMG_BREATH = 20;  // 火云巨兽 · 烈焰吐息
+const BOSS2_DMG_FIREBALL = 16; // 火云巨兽 · 追踪火球
+const BOSS2_CD_BREATH = 12;
+const BOSS2_CD_FIREBALL = 16;
 const STORY_INTRO = '传说浮空岛的每一座岛上，都藏着一枚星核。某天夜里，星核从浮空灯里飞了出来，散落在所有岛上。把星核全部找回来、点亮浮空灯——但要小心，那道强光会唤醒沉睡的巨兽……而巨兽背后，似乎还连着更炽热的世界。';
 function defaultStory() {
   return { ch: 0, cores: [], beacon: false, ended: false, introSeen: false, islandVisited: false, driftBoosted: false, bossDefeated: false, bossHp: BOSS_MAX_HP, portalMade: false, fireVisited: false, fireBossDefeated: false, fireForged: false };
@@ -2489,7 +2499,7 @@ let story = defaultStory();
 const boss = {
   active: false, cutscene: -1, x: BOSS_SPAWN.x, z: BOSS_SPAWN.z, yaw: 0,
   hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP, atkCd: 0, hurt: 0, atkAnim: 0, anim: 0, spawnT: 0,
-  cdMeteor: 0, cdCharge: 0, cdSmash: 0, skillGap: 0,
+  cdMeteor: 0, cdCharge: 0, cdSmash: 0, cdA: 0, cdB: 0, skillGap: 0,
   action: null, glow: 0,
   moveK: 0, walkPhase: 0, _px: BOSS_SPAWN.x, _pz: BOSS_SPAWN.z, pose: null,
   kind: 1, // 1 = 星蚀巨兽（蚀星维度）；2 = 火云巨兽（火云维度）
@@ -2505,11 +2515,15 @@ function bossCfg() {
     name: BOSS2_NAME, maxHp: BOSS2_MAX_HP, dmg: BOSS2_DMG, speed: BOSS2_SPEED, atkCd: BOSS2_ATK_CD, range: BOSS2_RANGE,
     dmgMeteor: BOSS2_DMG_METEOR, dmgCharge: BOSS2_DMG_CHARGE, dmgSmash: BOSS2_DMG_SMASH,
     cdMeteor: BOSS2_CD_METEOR, cdCharge: BOSS2_CD_CHARGE, cdSmash: BOSS2_CD_SMASH, gap: BOSS2_SKILL_GAP,
+    exA: { type: 'breath', dmg: BOSS2_DMG_BREATH, cd: BOSS2_CD_BREATH, cast: '🔥 烈焰吐息' },
+    exB: { type: 'fireball', dmg: BOSS2_DMG_FIREBALL, cd: BOSS2_CD_FIREBALL, cast: '☄️ 追踪火球' },
   };
   return {
     name: BOSS_NAME, maxHp: BOSS_MAX_HP, dmg: BOSS_DMG, speed: BOSS_SPEED, atkCd: BOSS_ATK_CD, range: BOSS_RANGE,
     dmgMeteor: BOSS_DMG_METEOR, dmgCharge: BOSS_DMG_CHARGE, dmgSmash: BOSS_DMG_SMASH,
     cdMeteor: BOSS_CD_METEOR, cdCharge: BOSS_CD_CHARGE, cdSmash: BOSS_CD_SMASH, gap: BOSS_SKILL_GAP,
+    exA: { type: 'ray', dmg: BOSS_DMG_RAY, cd: BOSS_CD_RAY, cast: '✨ 星蚀射线' },
+    exB: { type: 'vortex', dmg: BOSS_DMG_VORTEX, cd: BOSS_CD_VORTEX, cast: '🌀 引力漩涡' },
   };
 }
 let bossBarKey = '';
@@ -2549,7 +2563,7 @@ const STORY_CHAPTERS = [
     hint: '浮空灯台就在小屋右侧的空地上，走近点「放上星核，点亮浮空灯」。它会放出强光并召唤出……',
     check: () => !!story.beacon, reward: null },
   { id: 'boss', icon: '👾', title: '击败星蚀巨兽', goal: '击败被强光唤醒的 Boss（生命 2000 · 伤害 10）',
-    hint: '在蚀星维度里它会用普通攻击（10）、陨石砸击（15）、横冲直撞（15）、野蛮爆砸（20）；被击倒会回主岛复活点，点石碑传送回去。',
+    hint: '在蚀星维度里它会用普通攻击（10）、陨石砸击（15）、横冲直撞（15）、野蛮爆砸（20）、星蚀射线（16）、引力漩涡（18）；被击倒会回主岛复活点，点石碑传送回去。',
     check: () => !!story.bossDefeated, reward: null },
   { id: 'portal', icon: '🌀', title: '通往火云的传送门', goal: '在工作台做出「传送门」',
     hint: '打开工作台，用 30 枚 💫 星光碎片 + 30 枚 💠 蚀星 合成「传送门」。',
@@ -2558,7 +2572,7 @@ const STORY_CHAPTERS = [
     hint: '把传送门放到岛上，走到旁边点「🔥 进入火云维度（第三维度）」。',
     check: () => !!story.fireVisited, reward: { stone: 6 } },
   { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', goal: '击败火云维度的 Boss（生命 3000 · 伤害 12）',
-    hint: '它会用普通攻击（12）、火雨流星（18）、烈焰冲撞（18）、熔岩爆砸（24）；被击倒回主岛，再点传送门回去。',
+    hint: '它会用普通攻击（12）、火雨流星（18）、烈焰冲撞（18）、熔岩爆砸（24）、烈焰吐息（20）、追踪火球（16）；被击倒回主岛，再点传送门回去。',
     check: () => !!story.fireBossDefeated, reward: { bread: 2 } },
   { id: 'forge', icon: '⚒', title: '锻造火云装备', goal: '在锻造台锻造 1 件火云装备',
     hint: '工作台做「锻造台」（6 木料 + 6 石块）放到岛上，把蚀星装备和 🌋 火云山石放进去锻造。',
@@ -2766,7 +2780,7 @@ function reviveBossAtAltar() {
   startBossSummon();
 }
 
-/* ---------- Boss「星蚀巨兽」：第二维度 + 4 种攻击（普通 / 陨石砸击 / 横冲直撞 / 野蛮爆砸） ---------- */
+/* ---------- Boss「星蚀巨兽」：第二维度 + 普通攻击 + 3 个共用技能 + 2 个专属技能（星蚀射线 / 引力漩涡） ---------- */
 function inArena(x, z) {
   if (state.world !== 'isle' || (state.dim !== 1 && state.dim !== 2)) return false;
   const a = arenaCfg(state.dim);
@@ -2873,6 +2887,8 @@ function resetBossCooldowns(fast) {
   boss.cdMeteor = fast ? 2.6 : 3.2;
   boss.cdCharge = fast ? 4.0 : 5.0;
   boss.cdSmash = fast ? 4.4 : 5.2;
+  boss.cdA = fast ? 5.2 : 6.4;   // 专属技能 A
+  boss.cdB = fast ? 7.4 : 8.6;   // 专属技能 B
   boss.skillGap = fast ? 0.8 : 1.0;
   setBossCast('');
 }
@@ -2992,6 +3008,55 @@ function warpToArena() {
   enterArenaForFight(true);
   resetBossCooldowns(true);
   sfx('beacon');
+}
+function startBossExclusive(which) {
+  if (!boss.active || boss.action) return false;
+  bossFacePlayer();
+  const A = arenaCfg(state.dim);
+  if (boss.kind === 2) {
+    if (which === 'A') {
+      // 火云巨兽专属 1：烈焰吐息
+      boss.cdA = BOSS2_CD_BREATH;
+      const dirx = Math.sin(boss.yaw), dirz = -Math.cos(boss.yaw);
+      boss.action = { type: 'breath', phase: 'wind', t: 0, wind: 0.82, dur: 0.95, recover: 0.42, dirx, dirz, range: 4.9, half: 0.5, dmg: BOSS2_DMG_BREATH, hit: false, fxT: 0 };
+      sfx('bossBreath');
+      bossScreenFx('warn');
+      setBossCast('🔥 烈焰吐息');
+      pvp.shake = Math.max(pvp.shake, 0.14);
+    } else {
+      // 火云巨兽专属 2：追踪火球
+      boss.cdB = BOSS2_CD_FIREBALL;
+      boss.action = { type: 'fireball', t: 0, dur: 3.9, spawned: 0, firstAt: 0.5, spawnGap: 0.55, balls: [], dmg: BOSS2_DMG_FIREBALL, hit: false, life: 2.0, fxT: 0, speed: 4.2, turn: 1.3, home: 0.32 };
+      sfx('bossFireball');
+      bossScreenFx('warn');
+      setBossCast('☄️ 追踪火球');
+      pvp.shake = Math.max(pvp.shake, 0.14);
+    }
+  } else if (which === 'A') {
+    // 星蚀巨兽专属 1：星蚀射线
+    boss.cdA = BOSS_CD_RAY;
+    const dx = player.x - boss.x, dz = player.z - boss.z;
+    const phi0 = Math.atan2(dz, dx);
+    const side = Math.random() < 0.5 ? -1 : 1;
+    boss.action = { type: 'ray', phase: 'wind', t: 0, wind: 0.9, sweep: 1.28, recover: 0.45, phi0, phiStart: phi0 - 0.95 * side, phiEnd: phi0 + 0.95 * side, phiNow: phi0, radius: 7.4, dmg: BOSS_DMG_RAY, hit: false, fxT: 0 };
+    boss.yaw = Math.atan2(Math.cos(phi0), -Math.sin(phi0));
+    sfx('bossRay');
+    bossScreenFx('warn');
+    setBossCast('✨ 星蚀射线');
+    pvp.shake = Math.max(pvp.shake, 0.14);
+  } else {
+    // 星蚀巨兽专属 2：引力漩涡
+    boss.cdB = BOSS_CD_VORTEX;
+    let cx = player.x, cz = player.z;
+    const dx = cx - A.c.x, dz = cz - A.c.z, rr = Math.hypot(dx, dz);
+    if (rr > A.r - 2.2) { cx = A.c.x + (dx / rr) * (A.r - 2.2); cz = A.c.z + (dz / rr) * (A.r - 2.2); }
+    boss.action = { type: 'vortex', phase: 'pull', t: 0, pull: 1.15, boom: 0.25, recover: 0.45, cx, cz, radius: 2.7, dmg: BOSS_DMG_VORTEX, hit: false, fxT: 0 };
+    sfx('bossVortex');
+    bossScreenFx('warn');
+    setBossCast('🌀 引力漩涡');
+    pvp.shake = Math.max(pvp.shake, 0.14);
+  }
+  return true;
 }
 function startBossMeteor() {
   bossFacePlayer();
@@ -3183,6 +3248,203 @@ function bossActionTick(dtc, d) {
     } else if (a.t >= a.recover) {
       boss.action = null; boss.skillGap = bossCfg().gap; setBossCast('');
     }
+  } else if (a.type === 'ray') {
+    // 星蚀巨兽专属 1：星蚀射线（预警后旋转扫射）
+    if (a.phase === 'wind') {
+      bossFacePlayer();
+      const rdx = player.x - boss.x, rdz = player.z - boss.z;
+      const phi0 = Math.atan2(rdz, rdx);
+      const side = a.phiEnd > a.phiStart ? 1 : -1;
+      a.phi0 = phi0;
+      a.phiStart = phi0 - 0.95 * side; a.phiEnd = phi0 + 0.95 * side; a.phiNow = phi0;
+      a.phiStart0 = a.phiStart; a.phiEnd0 = a.phiEnd;
+      boss.yaw = Math.atan2(Math.cos(phi0), -Math.sin(phi0));
+      if (Math.random() < dtc * 26) {
+        bossSparkBurst(boss.x + (Math.random() - 0.5) * 1.2, arenaYNow() + 0.5 + Math.random() * 1.6, boss.z + (Math.random() - 0.5) * 1.2, {
+          count: 1, meshes: ['purple', 'pink', 'cyan'], speed: 0.7, up: 1.0, size: 0.07, life: 0.4,
+        });
+      }
+      if (a.t >= a.wind) {
+        a.phase = 'sweep'; a.t = 0;
+        sfx('bossRayHit');
+        pvp.shake = Math.max(pvp.shake, 0.2);
+      }
+    } else if (a.phase === 'sweep') {
+      const p = Math.min(1, a.t / a.sweep);
+      const e = p * 0.62 + p * p * (3 - 2 * p) * 0.38;
+      a.phiNow = a.phiStart + (a.phiEnd - a.phiStart) * e;
+      const dirx = Math.cos(a.phiNow), dirz = Math.sin(a.phiNow);
+      boss.yaw = Math.atan2(dirx, -dirz);
+      a.fxT += dtc;
+      while (a.fxT > 0.03) {
+        a.fxT -= 0.03;
+        const rr = 1.1 + Math.random() * (a.radius - 1.1);
+        bossFx.push({
+          kind: 'spark', x: boss.x + dirx * rr, y: arenaYNow() + 0.08 + Math.random() * 0.55, z: boss.z + dirz * rr,
+          vx: (Math.random() - 0.5) * 1.5, vy: 0.8 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 1.5,
+          life: 0.34, max: 0.34, size: 0.075 + Math.random() * 0.05, mesh: Math.random() < 0.5 ? 'pink' : 'purple', grav: 3.4, drag: 0.6,
+        });
+      }
+      if (!a.hit && bossCanFightPlayer()) {
+        const pdx = player.x - boss.x, pdz = player.z - boss.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.5 && pd <= a.radius) {
+          const pa = Math.atan2(pdz, pdx);
+          let diff = pa - a.phiNow;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          if (Math.abs(diff) <= Math.atan2(0.62, Math.max(1.0, pd)) + 0.035) {
+            a.hit = true;
+            bossHitPlayer(a.dmg);
+            pvp.shake = Math.max(pvp.shake, 0.3);
+            bossSparkBurst(player.x, arenaYNow() + 0.9, player.z, { count: 16, meshes: ['pink', 'purple', 'white'], speed: 3.0, up: 1.8, size: 0.11, life: 0.5 });
+          }
+        }
+      }
+      if (a.t >= a.sweep) { a.phase = 'recover'; a.t = 0; }
+    } else if (a.t >= a.recover) {
+      boss.action = null; boss.skillGap = bossCfg().gap; setBossCast('');
+    }
+  } else if (a.type === 'vortex') {
+    // 星蚀巨兽专属 2：引力漩涡（把玩家往中心吸，结束时炸开）
+    if (a.phase === 'pull') {
+      const vdx = a.cx - player.x, vdz = a.cz - player.z;
+      const vd = Math.hypot(vdx, vdz);
+      if (vd > 0.12) {
+        const stepV = Math.min(vd, 2.35 * dtc);
+        const nx = player.x + (vdx / vd) * stepV, nz = player.z + (vdz / vd) * stepV;
+        if (!blocked(nx, nz)) { player.x = nx; player.z = nz; }
+      }
+      a.fxT += dtc;
+      while (a.fxT > 0.035) {
+        a.fxT -= 0.035;
+        const ang = Math.random() * Math.PI * 2;
+        const rr = a.radius * (1.05 + Math.random() * 0.55);
+        const sp = 2.6 + Math.random() * 1.6;
+        bossFx.push({
+          kind: 'spark', x: a.cx + Math.cos(ang) * rr, y: arenaYNow() + 0.15 + Math.random() * 1.3, z: a.cz + Math.sin(ang) * rr,
+          vx: -Math.cos(ang) * sp, vy: 0.25, vz: -Math.sin(ang) * sp, life: 0.5, max: 0.5,
+          size: 0.075 + Math.random() * 0.045, mesh: Math.random() < 0.5 ? 'pink' : 'purple', grav: 0, drag: 0.25,
+        });
+      }
+      if (a.t >= a.pull) {
+        a.phase = 'boom'; a.t = 0;
+        if (!a.hit && bossCanFightPlayer() && Math.hypot(player.x - a.cx, player.z - a.cz) < a.radius) {
+          a.hit = true;
+          bossHitPlayer(a.dmg);
+        }
+        pvp.shake = Math.max(pvp.shake, 0.3);
+        bossScreenFx('smash');
+        sfx('bossVortexBoom');
+        bossRing(a.cx, a.cz, 0.4, a.radius * 1.35, 0.55, 'purple', 0.95, 0.05);
+        bossRing(a.cx, a.cz, 0.25, a.radius * 0.95, 0.42, 'pink', 0.88, 0.07);
+        bossSparkBurst(a.cx, arenaYNow() + 0.4, a.cz, { count: 26, meshes: ['purple', 'pink', 'white'], speed: 4.2, up: 2.4, size: 0.14, life: 0.7 });
+        bossDustBurst(a.cx, a.cz, 5);
+        bossFx.push({ kind: 'pillar', x: a.cx, z: a.cz, y: arenaYNow() + 0.02, mesh: 'purple', scale: 1.9, yScale: 2.0, life: 0.34, max: 0.34, alpha: 0.42 });
+      }
+    } else if (a.t >= a.boom + a.recover) {
+      boss.action = null; boss.skillGap = bossCfg().gap; setBossCast('');
+    }
+  } else if (a.type === 'breath') {
+    // 火云巨兽专属 1：烈焰吐息（前方扇形喷火）
+    if (a.phase === 'wind') {
+      bossFacePlayer();
+      a.dirx = Math.sin(boss.yaw); a.dirz = -Math.cos(boss.yaw);
+      if (Math.random() < dtc * 26) {
+        bossSparkBurst(boss.x + a.dirx * 0.5, arenaYNow() + 0.95 + Math.random() * 0.4, boss.z + a.dirz * 0.5, {
+          count: 1, meshes: ['orange', 'red', 'white'], speed: 0.9, up: 1.0, size: 0.07, life: 0.4,
+        });
+      }
+      if (a.t >= a.wind) {
+        a.phase = 'breath'; a.t = 0; a.fxT = 0;
+        sfx('bossBreath');
+        pvp.shake = Math.max(pvp.shake, 0.16);
+      }
+    } else if (a.phase === 'breath') {
+      a.fxT += dtc;
+      const phi = Math.atan2(a.dirz, a.dirx);
+      while (a.fxT > 0.026) {
+        a.fxT -= 0.026;
+        const spread = (Math.random() * 2 - 1) * a.half * 0.85;
+        const ang = phi + spread;
+        const sp = 4.6 + Math.random() * 3.2;
+        const ox = boss.x + a.dirx * 0.7, oz = boss.z + a.dirz * 0.7;
+        bossFx.push({
+          kind: 'spark', x: ox + (Math.random() - 0.5) * 0.3, y: arenaYNow() + 1.2 + (Math.random() - 0.5) * 0.35, z: oz + (Math.random() - 0.5) * 0.3,
+          vx: Math.cos(ang) * sp, vy: -0.2 + Math.random() * 0.9, vz: Math.sin(ang) * sp,
+          life: 0.42, max: 0.42, size: 0.1 + Math.random() * 0.07,
+          mesh: Math.random() < 0.4 ? 'orange' : (Math.random() < 0.6 ? 'red' : 'white'), grav: 0.4, drag: 0.5,
+        });
+      }
+      if (!a.hit && bossCanFightPlayer()) {
+        const pdx = player.x - boss.x, pdz = player.z - boss.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.4 && pd <= a.range) {
+          const pa = Math.atan2(pdz, pdx);
+          let diff = pa - phi;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          if (Math.abs(diff) <= a.half + Math.atan2(0.35, pd)) {
+            a.hit = true;
+            bossHitPlayer(a.dmg);
+            pvp.shake = Math.max(pvp.shake, 0.26);
+            bossSparkBurst(player.x, arenaYNow() + 0.9, player.z, { count: 14, meshes: ['orange', 'red', 'white'], speed: 2.6, up: 1.6, size: 0.1, life: 0.45 });
+          }
+        }
+      }
+      if (a.t >= a.dur) { a.phase = 'recover'; a.t = 0; }
+    } else if (a.t >= a.recover) {
+      boss.action = null; boss.skillGap = bossCfg().gap; setBossCast('');
+    }
+  } else if (a.type === 'fireball') {
+    // 火云巨兽专属 2：追踪火球（连发 3 颗会拐弯的火球，整次技能最多打中一次）
+    if (a.spawned < 3 && a.t >= a.firstAt + a.spawned * a.spawnGap) {
+      bossFacePlayer();
+      const ox = boss.x + Math.sin(boss.yaw) * 0.85, oz = boss.z - Math.cos(boss.yaw) * 0.85;
+      const ax = player.x - ox, az = player.z - oz;
+      const al = Math.hypot(ax, az) || 1;
+      a.balls.push({ x: ox, z: oz, dx: ax / al, dz: az / al, life: a.life, t: 0, trailT: 0 });
+      a.spawned++;
+      sfx('bossFireball');
+      bossSparkBurst(ox, arenaYNow() + 1.0, oz, { count: 6, meshes: ['orange', 'red', 'white'], speed: 1.7, up: 1.2, size: 0.09, life: 0.34 });
+    }
+    if (a.t < 1.8) bossFacePlayer();
+    for (let i = a.balls.length - 1; i >= 0; i--) {
+      const b = a.balls[i];
+      b.life -= dtc; b.t += dtc; b.trailT += dtc;
+      const cur = Math.atan2(b.dz, b.dx);
+      let na = cur;
+      if (b.t < a.home) {
+        // 只追踪一小段：之后直飞，侧移就能躲开
+        let diff = Math.atan2(player.z - b.z, player.x - b.x) - cur;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        na = cur + Math.max(-a.turn * dtc, Math.min(a.turn * dtc, diff));
+      }
+      b.dx = Math.cos(na); b.dz = Math.sin(na);
+      const stepB = a.speed * dtc;
+      const nx = b.x + b.dx * stepB, nz = b.z + b.dz * stepB;
+      if (arenaClampOk(nx, nz)) { b.x = nx; b.z = nz; } else { b.life = 0; }
+      if (b.trailT > 0.045) {
+        b.trailT = 0;
+        bossFx.push({
+          kind: 'spark', x: b.x + (Math.random() - 0.5) * 0.2, y: arenaYNow() + 0.8 + (Math.random() - 0.5) * 0.3, z: b.z + (Math.random() - 0.5) * 0.2,
+          vx: (Math.random() - 0.5) * 0.6, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6,
+          life: 0.34, max: 0.34, size: 0.08 + Math.random() * 0.05, mesh: Math.random() < 0.5 ? 'orange' : 'red', grav: 0.2, drag: 0.6,
+        });
+      }
+      if (!a.hit && b.life > 0 && bossCanFightPlayer() && Math.hypot(player.x - b.x, player.z - b.z) < 0.5) {
+        a.hit = true; b.life = 0;
+        bossHitPlayer(a.dmg);
+        pvp.shake = Math.max(pvp.shake, 0.24);
+        bossRing(b.x, b.z, 0.25, 1.7, 0.42, 'orange', 0.9, 0.05);
+        bossSparkBurst(b.x, arenaYNow() + 0.8, b.z, { count: 14, meshes: ['orange', 'red', 'white'], speed: 2.8, up: 1.6, size: 0.1, life: 0.45 });
+      }
+      if (b.life <= 0) {
+        if (!a.hit) bossSparkBurst(b.x, arenaYNow() + 0.7, b.z, { count: 5, meshes: ['orange', 'red'], speed: 1.4, up: 0.8, size: 0.08, life: 0.3 });
+        a.balls.splice(i, 1);
+      }
+    }
+    if (a.t >= a.dur || (a.spawned >= 3 && a.balls.length === 0 && a.t > a.firstAt + 2 * a.spawnGap + 0.3)) {
+      boss.action = null; boss.skillGap = bossCfg().gap; setBossCast('');
+    }
   }
 }
 function startBossSummon() {
@@ -3331,6 +3593,8 @@ function bossTick(dt) {
   boss.cdMeteor = Math.max(0, boss.cdMeteor - dtc);
   boss.cdCharge = Math.max(0, boss.cdCharge - dtc);
   boss.cdSmash = Math.max(0, boss.cdSmash - dtc);
+  boss.cdA = Math.max(0, boss.cdA - dtc);
+  boss.cdB = Math.max(0, boss.cdB - dtc);
   boss.skillGap = Math.max(0, boss.skillGap - dtc);
   boss.spawnT = Math.max(0, boss.spawnT - dtc);
   boss.glow = Math.max(0, boss.glow - dtc * 1.7);
@@ -3356,7 +3620,9 @@ function bossTick(dt) {
   }
   const canFight = bossCanFightPlayer();
   if (canFight && boss.skillGap <= 0) {
-    if (boss.cdCharge <= 0 && d >= 1.35) startBossCharge(d);
+    if (boss.cdA <= 0 && (boss.kind !== 2 || d <= 5.2)) startBossExclusive('A');
+    else if (boss.cdB <= 0) startBossExclusive('B');
+    else if (boss.cdCharge <= 0 && d >= 1.35) startBossCharge(d);
     else if (boss.cdSmash <= 0 && d <= 4.6) startBossSmash();
     else if (boss.cdMeteor <= 0) startBossMeteor();
   }
@@ -3413,6 +3679,7 @@ function loadStoryFromSave(sStory, placedList) {
   if (story.fireBossDefeated) progress.done.fireboss = true;
   if (story.fireForged) progress.done.forge = true;
   if (Object.values(equip).some((id) => id && ITEMS[id] && ITEMS[id].armor)) progress.done.armor = true;
+  if (spearCrafted) progress.done.spear = true;
   // v5.9 及更早的旧存档：当时“三枚星核集齐”即算完成，迁移为所有星核都已找到
   if (!hasBoss && rawCh >= storyChapterIndex('beacon') && !story.beacon) {
     story.cores = new Array(total).fill(true);
@@ -6438,6 +6705,7 @@ const TOOL_DMG = {
   pick: { stone: 1, ore: 1, wood: 0.4, moss: 1, dirt: 1, leaf: 1, snow: 1, swamp: 1, portal: 1, forge: 1 },
   axe: { stone: 0.4, ore: 0.25, wood: 1, moss: 0.8, dirt: 1, leaf: 1.3, snow: 0.8, swamp: 1.2, portal: 0.5, forge: 0.8 },
   sword: { stone: 0.2, ore: 0.15, wood: 0.4, moss: 0.3, dirt: 0.5, leaf: 0.6, snow: 0.6, swamp: 0.5, portal: 0.2, forge: 0.2 },
+  spear: { stone: 0.2, ore: 0.15, wood: 0.35, moss: 0.3, dirt: 0.5, leaf: 0.6, snow: 0.6, swamp: 0.5, portal: 0.2, forge: 0.2 },
 };
 let curTool = 'hand';
 let devMode = false;
@@ -6468,6 +6736,7 @@ let starAxeCrafted = false;
 let fireSwordCrafted = false; // 火云装备（v6.2 锻造台）
 let firePickCrafted = false;
 let fireAxeCrafted = false;
+let spearCrafted = false; // 长矛（v6.5：伤害随移速提高）
 let targetedBlock = null;
 let pvpActive = false;
 const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
@@ -6621,6 +6890,19 @@ function makeToolMesh(kind) {
     b.box([-0.075, -0.013, 0.13], [0.03, 0.013, 0.25], M);
     b.box([-0.085, -0.012, 0.14], [-0.065, 0.012, 0.24], hex('#b8b2a8'));
     b.box([0.03, -0.011, 0.16], [0.045, 0.011, 0.22], S);
+  } else if (kind === 'spear') {
+    // 长矛：长木杆 + 菱形矛头 + 红缨
+    const HEAD = hex('#d9d2c4'), HEAD2 = hex('#a8a093'), TIP = hex('#f4efe2'), TASSEL = hex('#d8463a');
+    b.box([-0.013, -0.013, -0.26], [0.013, 0.013, 0.62], H);
+    b.box([-0.019, -0.019, -0.22], [0.019, 0.019, -0.18], hex('#6a4a30'));
+    b.box([-0.019, -0.019, -0.12], [0.019, 0.019, -0.08], hex('#6a4a30'));
+    b.box([-0.019, -0.019, -0.02], [0.019, 0.019, 0.02], hex('#6a4a30'));
+    b.box([-0.032, -0.012, 0.62], [0.032, 0.012, 0.68], HEAD2);
+    b.box([-0.058, -0.012, 0.68], [0.058, 0.012, 0.78], HEAD);
+    b.box([-0.036, -0.01, 0.78], [0.036, 0.01, 0.88], HEAD);
+    b.box([-0.016, -0.008, 0.88], [0.016, 0.008, 0.98], TIP);
+    b.box([-0.032, -0.032, 0.55], [0.032, 0.032, 0.63], TASSEL);
+    b.box([-0.024, -0.06, 0.49], [0.024, -0.02, 0.58], TASSEL);
   } else {
     b.box([-0.012, -0.012, -0.14], [0.012, 0.012, 0.2], H);
     b.box([-0.05, -0.045, 0.16], [0.05, 0.045, 0.175], M);
@@ -6633,11 +6915,13 @@ const TOOL_HOLD = {
   pick: { gripZ: -0.03, scale: 0.66 },
   axe: { gripZ: -0.03, scale: 0.66 },
   sword: { gripZ: -0.07, scale: 0.62 },
+  spear: { gripZ: -0.1, scale: 0.58 },
 };
 const toolMeshes = {
   pick: uploadRaw(makeToolMesh('pick')),
   axe: uploadRaw(makeToolMesh('axe')),
   sword: uploadRaw(makeToolMesh('sword')),
+  spear: uploadRaw(makeToolMesh('spear')),
 };
 
 // 方块布局（确定性，联机各端一致）
@@ -7816,6 +8100,9 @@ const fxCrackMesh = uploadRaw(makeCrackMesh());
 const fxAuraPurple = uploadRaw(makeAuraMesh('#a45cff'));
 const fxAuraOrange = uploadRaw(makeAuraMesh('#ff9940'));
 const fxChargeLineMesh = uploadRaw(makeChargeLineMesh('#ff8a4d'));
+const fxChargeLinePurple = uploadRaw(makeChargeLineMesh('#b07bff'));
+const fxChargeLinePink = uploadRaw(makeChargeLineMesh('#ff7ad9'));
+const fxChargeLineRed = uploadRaw(makeChargeLineMesh('#ff5a2e'));
 const ARENA_ENV = {
   top: [0.035, 0.012, 0.075], horizon: [0.19, 0.055, 0.3],
   sunColor: [0.95, 0.38, 1.0], sunPos: [0.5, 0.6], sunSize: 0.12, stars: 1.0,
@@ -8026,6 +8313,7 @@ const RECIPES = [
   { id: 'meat', name: '烤肉', icon: '🍖', cost: { rotten: 2 }, gives: { meat: 1 }, desc: '饱食度 +45' },
   { id: 'chest', name: '箱子', icon: '📦', cost: { wood: 8 }, gives: { chest: 1 }, desc: '64 格储物箱，可放任意位置' },
   { id: 'sword', name: '木剑', icon: '🗡', cost: { wood: 3, stone: 1 }, gives: { sword: 1 }, once: true, desc: 'PVP 伤害 26' },
+  { id: 'spear', name: '长矛', icon: '🔱', cost: { wood: 4, stone: 2 }, gives: { spear: 1 }, once: true, desc: '长矛 · 跑得越快伤害越高：站定 20 → 走路约 48 → 电瓶车约 103 → 冲刺约 268，蓄力翻倍；攻击距离更远' },
   { id: 'hardpick', name: '坚镐', icon: '⛏', cost: { ore: 2, wood: 2 }, gives: { hardpick: 1 }, once: true, desc: '挖石更快' },
   { id: 'starsword', name: '蚀星剑', icon: '🗡', cost: { wood: 3, eclipse: 10 }, gives: { starSword: 1 }, once: true, desc: '顶级武器 · 攻击 52（蓄力 104）' },
   { id: 'starpick', name: '蚀星镐', icon: '⛏', cost: { wood: 3, eclipse: 8 }, gives: { starPick: 1 }, once: true, desc: '顶级镐子 · 挖石头/矿石 2.5 倍速' },
@@ -8123,6 +8411,7 @@ function craftDo(id) {
     if (ITEMS[k] && ITEMS[k].armor) { invAdd(k, r.gives[k]); toast('打造出 ' + ITEMS[k].name + '！'); }
   }
   if (r.gives.sword) { swordCrafted = true; swordChip.hidden = false; toast('打造出木剑！🗡'); }
+  if (r.gives.spear) { spearCrafted = true; if (spearChip) spearChip.hidden = false; achieve('spear'); toast('打造出长矛！🔱 跑得越快伤害越高'); }
   if (r.gives.hardpick) { pickUpgraded = true; toast('打造出坚镐！⛏'); }
   if (r.gives.starSword) { starSwordCrafted = true; toast('打造出蚀星剑！🗡'); }
   if (r.gives.starPick) { starPickCrafted = true; toast('打造出蚀星镐！⛏'); }
@@ -8160,6 +8449,7 @@ const craftList = document.getElementById('craftList');
 const blockBar = document.getElementById('blockBar');
 const blockChips = [...document.querySelectorAll('.block-chip')];
 const swordChip = document.getElementById('swordChip');
+const spearChip = document.getElementById('spearChip');
 function syncToolLabels() {
   const starMap = { pick: starPickCrafted, axe: starAxeCrafted, sword: starSwordCrafted };
   const fireMap = { pick: firePickCrafted, axe: fireAxeCrafted, sword: fireSwordCrafted };
@@ -8170,6 +8460,11 @@ function syncToolLabels() {
   };
   for (const el of toolChips) {
     const tl = el.dataset.tool;
+    if (tl === 'spear') {
+      el.setAttribute('aria-label', '长矛');
+      el.title = '长矛（跑得越快伤害越高）';
+      continue;
+    }
     if (!(tl in starMap)) continue;
     el.classList.toggle('star-tool', !!starMap[tl]);
     el.classList.toggle('fire-tool', !!fireMap[tl]);
@@ -8177,6 +8472,7 @@ function syncToolLabels() {
     el.title = nameMap[tl];
   }
   if (swordChip) swordChip.hidden = !(swordCrafted || starSwordCrafted || fireSwordCrafted);
+  if (spearChip) spearChip.hidden = !spearCrafted;
 }
 document.getElementById('craftCloseBtn').addEventListener('click', closeCraftPanel);
 craftList.addEventListener('click', (e) => {
@@ -8358,22 +8654,31 @@ function atkCdUpdate() {
   atkCdFillEl.style.clipPath = 'inset(0 0 0 ' + ((1 - p) * 100).toFixed(1) + '%)';
   atkCdEl.classList.toggle('ready', p >= 1);
 }
+// 长矛：跑得越快伤害越高（站定 20，每 1 m/s 移速 +22；电瓶车 / 冲刺更快）
+function spearDamage() {
+  const sp = player.moving ? Math.max(0, player.speed || 0) : 0;
+  return Math.round(20 + sp * 22);
+}
 function attackSwing() {
   if (pvp.cooldown > 0) return;
-  pvp.cooldown = 0.45;
-  const baseDmg = curTool === 'sword' ? (fireSwordCrafted ? 78 : starSwordCrafted ? 52 : 26) : curTool === 'axe' ? (fireAxeCrafted ? 50 : starAxeCrafted ? 34 : 18) : curTool === 'pick' ? (firePickCrafted ? 34 : starPickCrafted ? 22 : 12) : 6;
+  pvp.cooldown = curTool === 'spear' ? 0.55 : 0.45;
+  const baseDmg = curTool === 'sword' ? (fireSwordCrafted ? 78 : starSwordCrafted ? 52 : 26) : curTool === 'axe' ? (fireAxeCrafted ? 50 : starAxeCrafted ? 34 : 18) : curTool === 'pick' ? (firePickCrafted ? 34 : starPickCrafted ? 22 : 12) : curTool === 'spear' ? spearDamage() : 6;
   // 冷却回满时伤害加倍，出招后冷却清零
   const charged = atkCd >= 0.999;
   const dmg = charged ? baseDmg * 2 : baseDmg;
   atkCd = 0;
   atkCdUpdate();
   const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const reach = curTool === 'spear' ? 2.6 : 1.7;
+  const dotMin = curTool === 'spear' ? 0.55 : 0.5;
+  const bReach = curTool === 'spear' ? 3.1 : 2.4;
+  const bDotMin = curTool === 'spear' ? 0.4 : 0.35;
   let hitAny = false;
   for (const pr of net.peers.values()) {
     if (pr.w && pr.w !== state.world) continue;
     const dx = pr.x - player.x, dz = pr.z - player.z;
     const d = Math.hypot(dx, dz);
-    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) {
+    if (d < reach && (dx * fx + dz * fz) / Math.max(0.001, d) > dotMin) {
       hitAny = true;
       if (net.status === 'on') netSend({ t: 'hit', target: pr.id, dmg, from: net.myName });
     }
@@ -8383,7 +8688,7 @@ function attackSwing() {
     const zb = zombies[zi];
     const dx = zb.x - player.x, dz = zb.z - player.z;
     const d = Math.hypot(dx, dz);
-    if (d < 1.7 && (dx * fx + dz * fz) / Math.max(0.001, d) > 0.5) {
+    if (d < reach && (dx * fx + dz * fz) / Math.max(0.001, d) > dotMin) {
       hitAny = true;
       zb.hp -= dmg;
       zb.hurt = 0.25;
@@ -8407,7 +8712,7 @@ function attackSwing() {
   if (boss.active && (state.dim === 1 || state.dim === 2) && state.world === 'isle' && !tutorial.active) {
     const bdx = boss.x - player.x, bdz = boss.z - player.z;
     const bd = Math.hypot(bdx, bdz);
-    if (bd < 2.4 && (bdx * fx + bdz * fz) / Math.max(0.001, bd) > 0.35) {
+    if (bd < bReach && (bdx * fx + bdz * fz) / Math.max(0.001, bd) > bDotMin) {
       hitAny = true;
       boss.hp = Math.max(0, boss.hp - dmg);
       if (boss.kind === 2) boss2Hp = boss.hp; else story.bossHp = boss.hp;
@@ -8518,6 +8823,7 @@ function resBadgeUpdate() {
 toolChips.forEach((el) => el.addEventListener('click', () => setTool(el.dataset.tool)));
 function setTool(tool) {
   if (tool === 'sword' && !swordCrafted && !starSwordCrafted && !fireSwordCrafted) return;
+  if (tool === 'spear' && !spearCrafted) return;
   curTool = tool;
   for (const el of toolChips) el.classList.toggle('on', el.dataset.tool === tool);
   blockBarUpdate();
@@ -8965,6 +9271,7 @@ function updatePlayer(dt) {
     }
   }
   player.moving = moving;
+  player.speed = moving ? speed : 0; // 当前移速 m/s（长矛伤害用）
 
   // 漂移蓄力：滑行时慢慢充满，满了响一声
   if (riding && drift.active && moving && !drift.full) {
@@ -9205,6 +9512,71 @@ function drawBossAction(time) {
     drawMesh(fxRingMesh.red, matPlace(boss.x, gy + 0.045, boss.z, 0, rr, 1, rr), { emissive: 1, alpha: 0.62 });
     drawMesh(fxRingMesh.orange, matPlace(boss.x, gy + 0.05, boss.z, 0, a.radius, 1, a.radius), { emissive: 1, alpha: 0.28 + 0.18 * pulse });
     drawMesh(fxAuraOrange, matPlace(boss.x, gy, boss.z, time * 1.2, 2.0, 1.8 + p * 0.8, 2.0), { emissive: 1, alpha: 0.15 + 0.12 * p });
+  } else if (a.type === 'ray') {
+    const phi = a.phiNow != null ? a.phiNow : a.phi0;
+    const yawB = Math.PI / 2 - phi;
+    if (a.phase === 'wind') {
+      const p = Math.min(1, a.t / a.wind);
+      const pulse = 0.55 + 0.45 * Math.sin(time * 16);
+      drawMesh(fxChargeLinePurple, matPlace(boss.x, gy + 0.05, boss.z, yawB, 0.24, 1, a.radius), { emissive: 1, alpha: 0.32 + 0.28 * pulse });
+      drawMesh(fxChargeLinePink, matPlace(boss.x, gy + 0.055, boss.z, yawB, 0.07, 1, a.radius), { emissive: 1, alpha: 0.45 + 0.45 * p });
+      drawMesh(fxRingMesh.purple, matPlace(boss.x, gy + 0.06, boss.z, time * 1.4, 1.35 + p * 0.6, 1, 1.35 + p * 0.6), { emissive: 1, alpha: 0.5 });
+      drawMesh(fxRingMesh.pink, matPlace(boss.x, gy + 0.07, boss.z, -time * 2.0, 0.85 + p * 0.55, 1, 0.85 + p * 0.55), { emissive: 1, alpha: 0.45 });
+    } else if (a.phase === 'sweep') {
+      const pulse = 0.75 + 0.25 * Math.sin(time * 22);
+      const len = a.radius;
+      drawMesh(fxChargeLinePurple, matPlace(boss.x, gy + 0.06, boss.z, yawB, 1.5, 1, len), { emissive: 1, alpha: 0.28 * pulse });
+      drawMesh(fxChargeLinePink, matPlace(boss.x, gy + 0.07, boss.z, yawB, 0.72, 1, len), { emissive: 1, alpha: 0.6 * pulse });
+      drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.08, boss.z, yawB, 0.26, 1, len), { emissive: 1, alpha: 0.92 });
+      const ex = boss.x + Math.cos(phi) * len, ez = boss.z + Math.sin(phi) * len;
+      drawMesh(fxRingMesh.pink, matPlace(ex, gy + 0.06, ez, time * 2, 1.25, 1, 1.25), { emissive: 1, alpha: 0.6 });
+      drawMesh(fxRingMesh.purple, matPlace(boss.x, gy + 0.055, boss.z, time * 3, 1.3, 1, 1.3), { emissive: 1, alpha: 0.55 });
+    }
+  } else if (a.type === 'vortex') {
+    if (a.phase === 'pull' || a.phase === 'boom') {
+      const k = a.phase === 'pull' ? Math.min(1, a.t / a.pull) : 1;
+      const pulse = 0.6 + 0.4 * Math.sin(time * 15);
+      const rr = a.radius * (0.5 + 0.5 * k);
+      drawMesh(fxDiscMesh.purple, matPlace(a.cx, gy + 0.04, a.cz, 0, rr, 1, rr), { emissive: 1, alpha: 0.24 + 0.12 * pulse });
+      drawMesh(fxRingMesh.pink, matPlace(a.cx, gy + 0.05, a.cz, time * 2.4, rr * 0.95, 1, rr * 0.95), { emissive: 1, alpha: 0.72 });
+      drawMesh(fxRingMesh.purple, matPlace(a.cx, gy + 0.055, a.cz, -time * 3.2, rr * 0.58, 1, rr * 0.58), { emissive: 1, alpha: 0.66 });
+      drawMesh(fxAuraPurple, matPlace(a.cx, gy, a.cz, time * 2.2, rr * 0.5, 1.0 + 0.9 * k, rr * 0.5), { emissive: 1, alpha: 0.22 + 0.18 * k });
+      const rr2 = a.radius * (1.25 - 0.85 * k);
+      drawMesh(fxRingMesh.pink, matPlace(a.cx, gy + 0.045, a.cz, -time * 1.5, rr2, 1, rr2), { emissive: 1, alpha: 0.32 * k + 0.15 });
+    }
+  } else if (a.type === 'breath') {
+    const yawB = Math.atan2(a.dirx, a.dirz);
+    if (a.phase === 'wind') {
+      const p = Math.min(1, a.t / a.wind);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 16);
+      for (let q = 0; q < 5; q++) {
+        const off = (q / 4 - 0.5) * 2 * a.half;
+        drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.05, boss.z, yawB + off, 0.34, 1, a.range), { emissive: 1, alpha: 0.1 + 0.14 * p * pulse });
+      }
+      drawMesh(fxChargeLineRed, matPlace(boss.x, gy + 0.055, boss.z, yawB, 0.55, 1, a.range), { emissive: 1, alpha: 0.2 + 0.3 * p });
+      drawMesh(fxRingMesh.orange, matPlace(boss.x, gy + 0.06, boss.z, time * 1.3, 1.5, 1, 1.5), { emissive: 1, alpha: 0.42 + 0.22 * pulse });
+    } else if (a.phase === 'breath') {
+      const len = a.range * (0.35 + 0.65 * Math.min(1, a.t / 0.18));
+      const pulse = 0.7 + 0.3 * Math.sin(time * 26);
+      for (let q = 0; q < 5; q++) {
+        const off = (q / 4 - 0.5) * 2 * a.half * (0.62 + 0.16 * Math.sin(time * 9 + q));
+        drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.06 + q * 0.012, boss.z, yawB + off, 0.52, 1, len), { emissive: 1, alpha: 0.2 * pulse });
+      }
+      drawMesh(fxChargeLineRed, matPlace(boss.x, gy + 0.07, boss.z, yawB, 0.95, 1, len), { emissive: 1, alpha: 0.32 * pulse });
+      drawMesh(fxChargeLineMesh, matPlace(boss.x, gy + 0.075, boss.z, yawB, 0.34, 1, len), { emissive: 1, alpha: 0.8 });
+      drawMesh(fxRingMesh.orange, matPlace(boss.x, gy + 0.06, boss.z, time * 2, 1.7, 1, 1.7), { emissive: 1, alpha: 0.42 * pulse });
+    }
+  } else if (a.type === 'fireball') {
+    const k0 = a.t < 0.5 ? Math.min(1, a.t / 0.25) : Math.max(0, 1 - (a.t - 2.6) / 1.2);
+    if (k0 > 0.02) {
+      drawMesh(fxRingMesh.orange, matPlace(boss.x + Math.sin(boss.yaw) * 0.7, gy + 1.15, boss.z - Math.cos(boss.yaw) * 0.7, time * 4, 0.34 * k0 + 0.1, 1, 0.34 * k0 + 0.1), { emissive: 1, alpha: 0.55 * k0 });
+    }
+    for (const b of a.balls || []) {
+      if (b.life <= 0) continue;
+      drawMesh(fxMeteorGlowMesh, matPlace(b.x, gy + 0.85, b.z, time * 7, 0.82, 0.82, 0.82), { emissive: 1 });
+      drawMesh(fxMeteorRockMesh, matPlace(b.x, gy + 0.85, b.z, -time * 5, 0.5, 0.5, 0.5), { emissive: 0.45 });
+      drawMesh(fxRingMesh.orange, matPlace(b.x, gy + 0.05, b.z, time * 2.5, 0.72, 1, 0.72), { emissive: 1, alpha: 0.5 });
+    }
   }
 }
 function drawBossFx(time) {
@@ -9400,6 +9772,40 @@ function bossPose(time) {
         pose.lowerDy -= 0.06 * slamE * (1 - p);
         pose.glow += 1.0 * (1 - retE);
       }
+    } else if (act.type === 'ray') {
+      const k = act.phase === 'recover' ? Math.max(0, 1 - act.t / act.recover) : Math.min(1, act.t / 0.25);
+      pose.armRX += -1.55 * k; pose.armLX += -1.55 * k;
+      pose.armROut += 0.4 * k; pose.armLOut += 0.4 * k;
+      pose.lift += 0.08 * k;
+      pose.glow += 0.95 * k;
+      pose.headY = 0;
+      pose.lowerSpin += act.t * 4 * k;
+    } else if (act.type === 'vortex') {
+      const k = act.phase === 'recover' ? 0 : Math.min(1, act.t / 0.25);
+      pose.armRX += -2.15 * k; pose.armLX += -2.15 * k;
+      pose.armROut += 0.55 * k; pose.armLOut += 0.55 * k;
+      pose.headX = pose.headX * (1 - k) - 0.18 * k;
+      pose.lift += 0.12 * k + Math.sin(time * 12) * 0.03 * k;
+      pose.glow += 1.1 * k;
+      pose.lowerSpin += act.t * 7 * k;
+      pose.extra += 0.04 * Math.sin(time * 16) * k;
+    } else if (act.type === 'breath') {
+      const k = act.phase === 'wind' ? Math.min(1, act.t / 0.3) : (act.phase === 'breath' ? 1 : Math.max(0, 1 - act.t / act.recover));
+      pose.lean += 0.2 * k;
+      pose.headX += 0.28 * k;
+      pose.headY *= 1 - 0.7 * k;
+      pose.armRX += 0.55 * k; pose.armLX += 0.55 * k;
+      pose.armROut += 0.28 * k; pose.armLOut += 0.28 * k;
+      pose.glow += 0.9 * k;
+      pose.lowerTiltX += 0.12 * k;
+    } else if (act.type === 'fireball') {
+      const k = act.t < 0.25 ? act.t / 0.25 : Math.max(0, 1 - (act.t - 2.6) / 1.4);
+      pose.armRX += -1.2 * k; pose.armLX += -1.2 * k;
+      pose.armROut += 0.4 * k; pose.armLOut += 0.4 * k;
+      pose.headX = pose.headX * (1 - k) - 0.24 * k;
+      pose.lift += 0.08 * k;
+      pose.glow += 1.0 * k;
+      pose.lowerSpin += act.t * 4 * k;
     }
   }
   return pose;
@@ -10393,6 +10799,7 @@ function freshSaveData(world) {
     fireSwordCrafted: false,
     firePickCrafted: false,
     fireAxeCrafted: false,
+    spearCrafted: false,
     satiety: 100,
     boss2Hp: BOSS2_MAX_HP,
     archSeed: newArchSeed(),
@@ -10987,7 +11394,10 @@ function renderBrowserApp(body) {
     + '<li>顶栏 🛵 电瓶车：不用制作，点一下骑上，速度 ×3；再点一下下车。</li>'
     + '<li>电瓶车漂移：骑上后按住「漂移」（电脑按 Shift），蓄力条满后松开就会冲刺，速度再 ×3。</li>'
     + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000），同时把你传送到第二维度「蚀星维度」。</li>'
-    + '<li>星蚀巨兽有 4 种攻击：普通攻击（10 伤害，1 秒冷却）、陨石砸击（15 伤害，8 秒冷却）、横冲直撞（15 伤害，10 秒冷却）、野蛮爆砸（20 伤害，14 秒冷却）。</li>'
+    + '<li>星蚀巨兽会用：普通攻击（10 伤害，1 秒冷却）、陨石砸击（15 / 8 秒）、横冲直撞（15 / 10 秒）、野蛮爆砸（20 / 14 秒）、专属技能「星蚀射线」（16 / 12 秒，细线预警后旋转扫射，跑出光束就能躲）、专属技能「引力漩涡」（18 / 16 秒，把你往中心吸，约 1 秒后炸开，跑出圈就能躲）。</li>'
+    + '<li>第三维度「火云维度」：在工作台用 30 星光碎片 + 30 蚀星做「传送门」，放到岛上点它进入。火云巨兽生命 3000，会用普通攻击（12）、火雨流星（18 / 8 秒）、烈焰冲撞（18 / 10 秒）、熔岩爆砸（24 / 14 秒）、专属技能「烈焰吐息」（20 / 12 秒，前方扇形喷火，躲到侧面或背后）、专属技能「追踪火球」（16 / 16 秒，连发 3 颗会拐弯的火球，保持侧移就能甩开）。击败掉 30 枚火云山石。</li>'
+    + '<li>锻造台（6 木料 + 6 石块）：把蚀星甲部件 + 8 火云山石锻成火云甲（整套减伤 72%）；蚀星工具 + 10 火云山石锻成火云剑（78 / 蓄力 156）、火云镐（4 倍速）、火云斧（砍树 12 木料）。</li>'
+    + '<li>长矛（4 木料 + 2 石块）：伤害随当前移速提高——站定 20、走路约 48、电瓶车约 103、冲刺约 268（蓄力翻倍）；攻击距离比剑更远。</li>'
     + '<li>在蚀星维度被 Boss 击倒会回到主岛复活点；复活点旁边的传送石碑可以点击，直接传送回蚀星维度继续打（Boss 血量保留）。维度里也有石碑可以回主岛。</li>'
     + '<li>击败星蚀巨兽会掉落 50 枚蚀星；蚀星是打造顶级装备的材料。</li>'
     + '<li>击败星蚀巨兽后，带着 50 枚星光碎片回到浮空灯台，可以复活它并重新挑战；复活后要重新打死它。</li>'
@@ -11327,6 +11737,7 @@ function collectSave() {
     fireSwordCrafted,
     firePickCrafted,
     fireAxeCrafted,
+    spearCrafted,
     boss2Hp: boss.kind === 2 ? (boss.active ? Math.round(boss.hp) : 0) : boss2Hp,
     satiety,
     archSeed: ARCH.seed,
@@ -11407,6 +11818,7 @@ function applySave(s) {
   fireSwordCrafted = !!s.fireSwordCrafted;
   firePickCrafted = !!s.firePickCrafted;
   fireAxeCrafted = !!s.fireAxeCrafted;
+  spearCrafted = !!s.spearCrafted;
   {
     const b2 = Number(s.boss2Hp);
     boss2Hp = Number.isFinite(b2) ? Math.max(0, Math.min(BOSS2_MAX_HP, Math.round(b2))) : BOSS2_MAX_HP;
@@ -11417,6 +11829,7 @@ function applySave(s) {
   statsUpdate();
   syncToolLabels();
   if (curTool === 'sword' && !swordCrafted && !starSwordCrafted && !fireSwordCrafted) setTool('hand');
+  if (curTool === 'spear' && !spearCrafted) setTool('hand');
   resBadgeUpdate();
   blockBarUpdate();
   // 一次性配方（木剑、坚镐）读档后保持“已打造”，不能重复打造
@@ -11427,6 +11840,7 @@ function applySave(s) {
     else if (r.id === 'starsword') r.done = starSwordCrafted;
     else if (r.id === 'starpick') r.done = starPickCrafted;
     else if (r.id === 'staraxe') r.done = starAxeCrafted;
+    else if (r.id === 'spear') r.done = spearCrafted;
   }
   craftRender();
   // 电瓶车不随存档保存，读档后下车
@@ -11944,10 +12358,11 @@ window.__isle = {
     return {
       active: boss.active, cutscene: boss.cutscene, x: boss.x, z: boss.z, yaw: boss.yaw,
       kind: boss.kind, hp: boss.hp, maxHp: boss.maxHp, atkCd: boss.atkCd, hurt: boss.hurt, spawnT: boss.spawnT,
-      cdMeteor: boss.cdMeteor, cdCharge: boss.cdCharge, cdSmash: boss.cdSmash, skillGap: boss.skillGap,
+      cdMeteor: boss.cdMeteor, cdCharge: boss.cdCharge, cdSmash: boss.cdSmash, cdA: boss.cdA, cdB: boss.cdB, skillGap: boss.skillGap,
       glow: boss.glow, action: boss.action ? {
         type: boss.action.type, phase: boss.action.phase || null, t: boss.action.t,
         hit: !!boss.action.hit, targets: boss.action.targets ? boss.action.targets.map((g) => ({ x: g.x, z: g.z, delay: g.delay, launched: g.launched })) : null,
+        balls: boss.action.balls ? boss.action.balls.length : null, cx: boss.action.cx != null ? +boss.action.cx.toFixed(2) : null, cz: boss.action.cz != null ? +boss.action.cz.toFixed(2) : null, spawned: boss.action.spawned != null ? boss.action.spawned : null,
       } : null, fxCount: bossFx.length,
       cast: bossCastKey,
     };
@@ -11965,6 +12380,7 @@ window.__isle = {
     return {
       BOSS_NAME, BOSS_MAX_HP, BOSS_DMG, BOSS_SPEED, BOSS_ATK_CD, BOSS_RANGE, BOSS_SPAWN,
       BOSS_DMG_METEOR, BOSS_DMG_CHARGE, BOSS_DMG_SMASH, BOSS_CD_METEOR, BOSS_CD_CHARGE, BOSS_CD_SMASH, BOSS_SKILL_GAP,
+      BOSS_DMG_RAY, BOSS_DMG_VORTEX, BOSS_CD_RAY, BOSS_CD_VORTEX, BOSS2_DMG_BREATH, BOSS2_DMG_FIREBALL, BOSS2_CD_BREATH, BOSS2_CD_FIREBALL,
       CORE_RING, STORY_MAIN_CORE, SHARD_REVIVE_COST, ECLIPSE_BOSS_DROP, SHARD_ZOMBIE_MIN, SHARD_ZOMBIE_MAX,
     };
   },
@@ -11986,6 +12402,8 @@ window.__isle = {
     if (type === 'meteor') startBossMeteor();
     else if (type === 'charge') startBossCharge(d);
     else if (type === 'smash') startBossSmash();
+    else if (type === 'exA') startBossExclusive('A');
+    else if (type === 'exB') startBossExclusive('B');
     else return null;
     return boss.action ? boss.action.type : null;
   },
@@ -11994,6 +12412,8 @@ window.__isle = {
     if ('meteor' in o) boss.cdMeteor = o.meteor;
     if ('charge' in o) boss.cdCharge = o.charge;
     if ('smash' in o) boss.cdSmash = o.smash;
+    if ('a' in o) boss.cdA = o.a;
+    if ('b' in o) boss.cdB = o.b;
     if ('atk' in o) boss.atkCd = o.atk;
     if ('gap' in o) boss.skillGap = o.gap;
   },
@@ -12003,6 +12423,7 @@ window.__isle = {
   resetBossCooldowns,
   get starTools() { return { sword: starSwordCrafted, pick: starPickCrafted, axe: starAxeCrafted, swordCrafted, pickUpgraded, fireSword: fireSwordCrafted, firePick: firePickCrafted, fireAxe: fireAxeCrafted }; },
   forgeDo,
+  get spearInfo() { return { crafted: spearCrafted, speed: player.speed || 0, moving: !!player.moving, damage: spearDamage() }; },
   openForgePanel,
   closeForgePanel,
   get forgeOpen() { return !!(forgePanel && !forgePanel.hidden); },
