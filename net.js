@@ -247,3 +247,51 @@ export function ntfyConnect(topic, { onOpen, onMessage, onError, onClose }) {
     },
   };
 }
+
+// 同设备多标签页 / 同一浏览器：用 BroadcastChannel 即时互通，不经过网络
+export function localConnect(topic, { onOpen, onMessage, onError, onClose }) {
+  let ch = null;
+  let opened = false;
+  let closed = false;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') ch = new BroadcastChannel('dsh-isle-' + topic);
+  } catch (err) {
+    ch = null;
+  }
+  if (!ch) {
+    onError && onError(new Error('BroadcastChannel unavailable'));
+    return {
+      get alive() { return false; },
+      subscribe() {},
+      publish() { return false; },
+      ping() {},
+      close() {},
+    };
+  }
+  ch.onmessage = (ev) => {
+    if (closed) return;
+    const d = ev && ev.data;
+    if (d && typeof d.payload === 'string') onMessage && onMessage(topic, d.payload);
+  };
+  setTimeout(() => {
+    if (closed) return;
+    opened = true;
+    onOpen && onOpen();
+  }, 0);
+  return {
+    get alive() { return opened && !closed; },
+    subscribe() {},
+    publish(t, payload) {
+      if (closed) return false;
+      try { ch.postMessage({ topic: t, payload }); return true; } catch (err) { return false; }
+    },
+    ping() {},
+    close() {
+      if (closed) return;
+      closed = true;
+      opened = false;
+      try { ch.close(); } catch (err) { /* ignore */ }
+      onClose && onClose();
+    },
+  };
+}
