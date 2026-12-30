@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=6.4">
+  <link rel="stylesheet" href="./style.css?v=6.5">
 </head>
 <body>
   <div id="app">
@@ -85,6 +85,7 @@
         <button class="tool-chip" data-tool="pick" type="button" aria-label="镐子">⛏</button>
         <button class="tool-chip" data-tool="axe" type="button" aria-label="斧头">🪓</button>
         <button class="tool-chip" data-tool="sword" id="swordChip" type="button" aria-label="木剑" hidden>🗡</button>
+        <button class="tool-chip" data-tool="spear" id="spearChip" type="button" aria-label="长矛" hidden>🔱</button>
         <button class="tool-chip" data-tool="build" type="button" aria-label="放置方块">🧱</button>
       </div>
       <div id="blockBar" class="block-bar" hidden>
@@ -126,7 +127,7 @@
       <div class="panel-box">
         <div class="explore-line">
           <span class="explore-title">岛上时光</span>
-          <span id="exploreSummary" class="explore-summary">采花 0/52 · 小事 0/27</span>
+          <span id="exploreSummary" class="explore-summary">采花 0/52 · 小事 0/28</span>
         </div>
         <div class="tools">
           <button id="autoBtn" class="tool" type="button" aria-pressed="true">
@@ -155,7 +156,7 @@
             <span class="stat-label">采到的小花</span>
           </div>
           <div class="stat">
-            <span id="statDone" class="stat-num">0/27</span>
+            <span id="statDone" class="stat-num">0/28</span>
             <span class="stat-label">达成的小事</span>
           </div>
         </div>
@@ -178,7 +179,7 @@
       <div class="splash-load"><i></i></div>
       <div class="splash-min-meta">
         <span class="splash-author">作者 134xie</span>
-        <span id="splashVersion" class="splash-version">版本 v6.4</span>
+        <span id="splashVersion" class="splash-version">版本 v6.5</span>
       </div>
     </div>
 
@@ -238,7 +239,7 @@
         </div>
         <div class="bm-footer">
           <div class="bm-footer-left">作者 134xie · 浮空岛</div>
-          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.4</span></div>
+          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.5</span></div>
         </div>
       </div>
 
@@ -562,6 +563,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=6.4"></script>
+  <script type="module" src="./main.js?v=6.5"></script>
 </body>
 </html>
