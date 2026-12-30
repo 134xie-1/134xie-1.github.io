@@ -7,7 +7,7 @@
   <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>浮空岛</title>
-  <link rel="stylesheet" href="./style.css?v=6.2">
+  <link rel="stylesheet" href="./style.css?v=6.3">
 </head>
 <body>
   <div id="app">
@@ -57,6 +57,7 @@
     </div>
     <div id="tutMarker" class="tut-marker" hidden></div>
     <div id="tutNameTag" class="tut-nametag" hidden>ZDY（星期四）</div>
+    <div id="peerTags" aria-hidden="true"></div>
     <div id="bossBar" class="boss-bar" hidden>
       <div class="boss-bar-head"><span id="bossName" class="boss-name">星蚀巨兽</span><span id="bossHpText">2000 / 2000</span></div>
       <div class="boss-hp"><i id="bossHpFill"></i></div>
@@ -177,7 +178,7 @@
       <div class="splash-load"><i></i></div>
       <div class="splash-min-meta">
         <span class="splash-author">作者 134xie</span>
-        <span id="splashVersion" class="splash-version">版本 v6.2</span>
+        <span id="splashVersion" class="splash-version">版本 v6.3</span>
       </div>
     </div>
 
@@ -237,7 +238,7 @@
         </div>
         <div class="bm-footer">
           <div class="bm-footer-left">作者 134xie · 浮空岛</div>
-          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.2</span></div>
+          <div class="bm-footer-right"><span id="menuVersion" class="menu-version">版本 v6.3</span></div>
         </div>
       </div>
 
@@ -521,6 +522,10 @@
         <div id="forgeStone" class="net-tip"></div>
         <div id="forgeList" class="craft-list"></div>
         <div class="net-tip">把蚀星装备和 🌋 火云山石放进去，锻造成更强的火云装备（火云山石：击败第三维度的火云巨兽掉落）。</div>
+        <div class="craft-scroll-btns">
+          <button id="forgeScrollUp" class="scroll-btn" type="button" aria-label="向上滚动">▲</button>
+          <button id="forgeScrollDown" class="scroll-btn" type="button" aria-label="向下滚动">▼</button>
+        </div>
       </div>
     </div>
 
@@ -546,10 +551,17 @@
             <button id="netLeaveBtn" class="tool" type="button">离开</button>
           </div>
           <div id="netPlayers" class="net-players"></div>
+          <div id="netEmotes" class="net-emotes" hidden>
+            <button class="tool emote-btn" data-emote="wave" type="button">👋 打招呼</button>
+            <button class="tool emote-btn" data-emote="heart" type="button">❤️ 比心</button>
+            <button class="tool emote-btn" data-emote="laugh" type="button">😄 大笑</button>
+            <button class="tool emote-btn" data-emote="like" type="button">👍 点赞</button>
+          </div>
+          <div class="net-tip">好友头顶会显示名字；发个表情给房间里的朋友看。</div>
         </div>
       </div>
     </div>
   </div>
-  <script type="module" src="./main.js?v=6.2"></script>
+  <script type="module" src="./main.js?v=6.3"></script>
 </body>
 </html>
