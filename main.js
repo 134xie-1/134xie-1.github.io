@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.52';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.52';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.53';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.53';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2422,6 +2422,7 @@ const ACHIEVEMENTS = [
   { id: 'fireland', icon: '🔥', title: '踏入火云维度', desc: '把传送门放到岛上，点它进入第三维度火云维度' },
   { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', desc: '在火云维度击败火云巨兽（生命 3000）' },
   { id: 'forge', icon: '⚒', title: '锻造出第一件火云装备', desc: '在锻造台把蚀星装备和火云山石锻造成火云装备' },
+  { id: 'scooter', icon: '🛵', title: '给电瓶车装上外部件', desc: '在工作台做 ⚙️ 电瓶车外部件（10 火云山石 + 10 蚀星），拿到锻造台和电瓶车合成' },
   { id: 'emote', icon: '👋', title: '给联机好友发个表情', desc: '联机进房间后，在联机面板点一个快捷表情' },
 ];
 
@@ -4086,6 +4087,8 @@ const DRIFT_SPEED_MULT = 1.05;    // 漂移滑行时的速度倍率（相对电�
 const DRIFT_TURN_RATE = 2.4;      // 漂移/冲刺时左右打方向的速度（弧度/秒）：车头、镜头一起转
 const DRIFT_BOOST_TIME = 2.0;     // 蓄满松开后的冲刺时间（秒）
 const DRIFT_BOOST_MULT = 3;       // 冲刺速度 = 电瓶车平时速度 ×3
+const SCOOTER_PART_BASE_MULT = 1.3; // v6.53：装上外部件后，电瓶车基础（平时）速度 +30%
+const SCOOTER_PART_BOOST_MULT = 6;  // v6.53：装上外部件后，冲刺速度 = 升级后基础速度 ×6
 const SCOOTER_DECK = 0.05;        // 骑电瓶车时视线比站姿抬高一点
 
 /* ---------- 电瓶车漂移 / 蓄力条 / 冲刺 ---------- */
@@ -6151,6 +6154,7 @@ const ITEMS = {
   portal: { name: '传送门', icon: '🌀', place: 'portal' },
   forge: { name: '锻造台', icon: '⚒', place: 'forge' },
   firestone: { name: '火云山石', icon: '🌋' },
+  scooterPart: { name: '电瓶车外部件', icon: '⚙️' },
 };
 // 盔甲：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 const ARMOR_SLOTS = [
@@ -6742,6 +6746,8 @@ let fireSwordCrafted = false; // 火云装备（v6.2 锻造台）
 let firePickCrafted = false;
 let fireAxeCrafted = false;
 let spearCrafted = false; // 长矛（v6.5：伤害随移速提高）
+let scooterPartCrafted = false; // v6.53：电瓶车外部件（工作台一次性配方）
+let scooterUpgraded = false;    // v6.53：电瓶车已在锻造台装上外部件
 let targetedBlock = null;
 let pvpActive = false;
 const pvp = { hp: 100, cooldown: 0, shake: 0, hurtFlash: 0 };
@@ -8308,7 +8314,7 @@ INTERACTABLES.push({
 }
 
 // 合成配方
-const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💫', eclipse: '💠', firestone: '🌋' };
+const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💫', eclipse: '💠', firestone: '🌋', scooterPart: '⚙️' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
   { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '可放在地上，点「使用工作台」打开完整合成' },
@@ -8325,6 +8331,7 @@ const RECIPES = [
   { id: 'staraxe', name: '蚀星斧', icon: '🪓', cost: { wood: 3, eclipse: 8 }, gives: { starAxe: 1 }, once: true, desc: '顶级斧头 · 砍一棵树得 8 木料' },
   { id: 'portal', name: '传送门', icon: '🌀', cost: { shard: 30, eclipse: 30 }, gives: { portal: 1 }, desc: '放到地上，点它进入第三维度「火云维度」' },
   { id: 'forge', name: '锻造台', icon: '⚒', cost: { wood: 6, stone: 6 }, gives: { forge: 1 }, desc: '放到地上，用 🌋 火云山石把蚀星装备锻造成火云装备' },
+  { id: 'scooter_part', name: '电瓶车外部件', icon: '⚙️', cost: { firestone: 10, eclipse: 10 }, gives: { scooterPart: 1 }, once: true, desc: '拿到锻造台和电瓶车合成：平时速度 +30%，冲刺速度变基础的 6 倍' },
 ];
 // 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 for (const tier of ARMOR_TIERS) {
@@ -8423,6 +8430,7 @@ function craftDo(id) {
   if (r.gives.starAxe) { starAxeCrafted = true; toast('打造出蚀星斧！🪓'); }
   if (r.gives.portal) { invAdd('portal', r.gives.portal); story.portalMade = true; achieve('portal'); }
   if (r.gives.forge) invAdd('forge', r.gives.forge);
+  if (r.gives.scooterPart) { scooterPartCrafted = true; invAdd('scooterPart', r.gives.scooterPart); toast('打造出 电瓶车外部件！⚙️ 拿到锻造台和电瓶车合成'); }
   syncToolLabels();
   if (r.once) r.done = true;
   achieve('craft');
@@ -8504,7 +8512,7 @@ const FIRE_TOOLS = [
 ];
 function forgeRender() {
   if (!forgePanel) return;
-  if (forgeStoneEl) forgeStoneEl.textContent = '🌋 火云山石：' + invCount('firestone') + ' 颗' + (invCount('firestone') < FORGE_COST_ARMOR ? '（去第三维度打火云巨兽掉落）' : '');
+  if (forgeStoneEl) forgeStoneEl.textContent = '🌋 火云山石：' + invCount('firestone') + ' 颗' + (invCount('firestone') < FORGE_COST_ARMOR ? '（去第三维度打火云巨兽掉落）' : '') + (invCount('scooterPart') > 0 ? ' · ⚙️ 外部件：' + invCount('scooterPart') + ' 个' : '');
   let html = '';
   for (const w of FIRE_TOOLS) {
     const done = w.done();
@@ -8529,6 +8537,17 @@ function forgeRender() {
       + '<span class="craft-body"><b>' + fromIt.name + ' → ' + toIt.name + '</b><i>' + sl.name + ' · 减伤 ' + fromIt.armor.defense + '% → ' + toIt.armor.defense + '%</i>'
       + '<small>' + (haveIt ? '把' + fromIt.name + '放进去 · ' : '需要' + fromIt.name + ' · ') + '🌋' + FORGE_COST_ARMOR + '</small></span></button>';
   }
+  // v6.53：电瓶车外部件 → 和电瓶车直接合成（升级电瓶车）
+  {
+    const up = scooterUpgraded;
+    const havePart = invCount('scooterPart') > 0;
+    const ready = havePart && !up;
+    html += '<button class="craft-item' + (ready ? '' : ' off') + '" data-forge="scooter" type="button">'
+      + '<span class="craft-icon">🛵</span>'
+      + '<span class="craft-body"><b>' + (up ? '电瓶车 · 已升级' : '电瓶车 → 升级电瓶车') + '</b>'
+      + '<i>' + (up ? '已装上外部件：平时速度 +30%，冲刺 = 基础的 6 倍' : '把 ⚙️ 电瓶车外部件和电瓶车合成 · 平时速度 +30%，冲刺 = 基础的 6 倍') + '</i>'
+      + '<small>' + (up ? '✔ 已升级' : (havePart ? '⚙️ 外部件 ×1' : '需要 ⚙️ 电瓶车外部件（工作台制作）')) + '</small></span></button>';
+  }
   forgeListEl.innerHTML = html;
 }
 function openForgePanel() {
@@ -8540,6 +8559,20 @@ function openForgePanel() {
 function closeForgePanel() { if (forgePanel) forgePanel.hidden = true; }
 function forgeDo(id) {
   if (!forgePanel) return;
+  if (id === 'scooter') {
+    // v6.53：外部件和电瓶车直接合成，不需要火云山石
+    if (scooterUpgraded) { toast('电瓶车已经升级过了'); return; }
+    if (invCount('scooterPart') < 1) { sfx('err'); toast('要先在工作台做 ⚙️ 电瓶车外部件（10 火云山石 + 10 蚀星）'); return; }
+    invTake('scooterPart', 1);
+    scooterUpgraded = true;
+    sfx('craft');
+    toast('🛵 电瓶车升级成功！平时速度 +30%，冲刺 = 基础的 6 倍');
+    achieve('scooter');
+    invSync();
+    invUIUpdate();
+    forgeRender();
+    return;
+  }
   if (invCount('firestone') < 1) { sfx('err'); toast('没有 🌋 火云山石，先去第三维度打火云巨兽'); return; }
   if (String(id).startsWith('tool_')) {
     const key = String(id).slice(5);
@@ -9191,6 +9224,7 @@ function updatePlayer(dt) {
   const inX = fx * fwd + rx * strafe;
   const inZ = fz * fwd + rz * strafe;
   const baseSpeed = player.swimming ? 0.62 : (depth > 0.05 ? 1.0 : 1.25);
+  const rideBase = RIDE_SPEED_MULT * (scooterUpgraded ? SCOOTER_PART_BASE_MULT : 1);
 
   // 电瓶车：按住漂移开始蓄力；松开时蓄满就冲刺
   if (riding) {
@@ -9226,7 +9260,7 @@ function updatePlayer(dt) {
       player.yaw = Math.atan2(drift.dx, -drift.dz);
       drift.steer += (steerIn - drift.steer) * Math.min(1, dt * 10);
       moveX = drift.dx; moveZ = drift.dz;
-      speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_SPEED_MULT;
+      speed = baseSpeed * rideBase * DRIFT_SPEED_MULT;
     } else if (drift.boost > 0) {
       // 冲刺：沿着车头方向加速，左右打方向照样能转弯，眼睛跟着车头
       const steerIn = Math.max(-1, Math.min(1, strafe));
@@ -9240,10 +9274,10 @@ function updatePlayer(dt) {
       }
       player.yaw = Math.atan2(drift.dx, -drift.dz);
       moveX = drift.dx; moveZ = drift.dz;
-      speed = baseSpeed * RIDE_SPEED_MULT * DRIFT_BOOST_MULT;
+      speed = baseSpeed * rideBase * (scooterUpgraded ? SCOOTER_PART_BOOST_MULT : DRIFT_BOOST_MULT);
     } else if (hasIn) {
       moveX = inX; moveZ = inZ;
-      speed = baseSpeed * RIDE_SPEED_MULT;
+      speed = baseSpeed * rideBase;
     }
   } else if (hasIn) {
     moveX = inX; moveZ = inZ;
@@ -11402,6 +11436,7 @@ function renderBrowserApp(body) {
     + '<li>星蚀巨兽会用：普通攻击（10 伤害，1 秒冷却）、陨石砸击（15 / 8 秒）、横冲直撞（15 / 10 秒）、野蛮爆砸（20 / 14 秒）、专属技能「星蚀射线」（16 / 12 秒，细线预警后旋转扫射，跑出光束就能躲）、专属技能「引力漩涡」（18 / 16 秒，把你往中心吸，约 1 秒后炸开，跑出圈就能躲）。</li>'
     + '<li>第三维度「火云维度」：在工作台用 30 星光碎片 + 30 蚀星做「传送门」，放到岛上点它进入。火云巨兽生命 3000，会用普通攻击（12）、火雨流星（18 / 8 秒）、烈焰冲撞（18 / 10 秒）、熔岩爆砸（24 / 14 秒）、专属技能「烈焰吐息」（20 / 12 秒，前方扇形喷火，躲到侧面或背后）、专属技能「追踪火球」（16 / 16 秒，连发 3 颗会拐弯的火球，保持侧移就能甩开）。击败掉 30 枚火云山石。</li>'
     + '<li>锻造台（6 木料 + 6 石块）：把蚀星甲部件 + 8 火云山石锻成火云甲（整套减伤 72%）；蚀星工具 + 10 火云山石锻成火云剑（78 / 蓄力 156）、火云镐（4 倍速）、火云斧（砍树 12 木料）。</li>'
+    + '<li>电瓶车外部件：工作台用 10 火云山石 + 10 蚀星做「电瓶车外部件」，拿到锻造台和电瓶车合成。升级后电瓶车平时速度 +30%（走路的 3.9 倍），冲刺速度变成基础速度的 6 倍（走路的 23.4 倍）；长矛冲刺伤害也跟着更高（约 664）。</li>'
     + '<li>长矛（4 木料 + 2 石块）：伤害随当前移速提高——站定 20、走路约 48、电瓶车约 103、冲刺约 268（蓄力翻倍）；攻击距离比剑更远。</li>'
     + '<li>在蚀星维度被 Boss 击倒会回到主岛复活点；复活点旁边的传送石碑可以点击，直接传送回蚀星维度继续打（Boss 血量保留）。维度里也有石碑可以回主岛。</li>'
     + '<li>击败星蚀巨兽会掉落 50 枚蚀星；蚀星是打造顶级装备的材料。</li>'
@@ -11743,6 +11778,8 @@ function collectSave() {
     firePickCrafted,
     fireAxeCrafted,
     spearCrafted,
+    scooterPartCrafted,
+    scooterUpgraded,
     boss2Hp: boss.kind === 2 ? (boss.active ? Math.round(boss.hp) : 0) : boss2Hp,
     satiety,
     archSeed: ARCH.seed,
@@ -11806,6 +11843,7 @@ function applySave(s) {
   inv.firestone = (s.inv && s.inv.firestone) || 0;
   inv.portal = (s.inv && s.inv.portal) || 0;
   inv.forge = (s.inv && s.inv.forge) || 0;
+  inv.scooterPart = (s.inv && s.inv.scooterPart) || 0;
   for (const id of ARMOR_ITEM_IDS) inv[id] = (s.inv && s.inv[id]) || 0;
   equip = { helmet: null, chest: null, legs: null, boots: null };
   if (s.equip && typeof s.equip === 'object') {
@@ -11824,6 +11862,8 @@ function applySave(s) {
   firePickCrafted = !!s.firePickCrafted;
   fireAxeCrafted = !!s.fireAxeCrafted;
   spearCrafted = !!s.spearCrafted;
+  scooterPartCrafted = !!s.scooterPartCrafted;
+  scooterUpgraded = !!s.scooterUpgraded;
   {
     const b2 = Number(s.boss2Hp);
     boss2Hp = Number.isFinite(b2) ? Math.max(0, Math.min(BOSS2_MAX_HP, Math.round(b2))) : BOSS2_MAX_HP;
@@ -11846,6 +11886,7 @@ function applySave(s) {
     else if (r.id === 'starpick') r.done = starPickCrafted;
     else if (r.id === 'staraxe') r.done = starAxeCrafted;
     else if (r.id === 'spear') r.done = spearCrafted;
+    else if (r.id === 'scooter_part') r.done = scooterPartCrafted;
   }
   craftRender();
   // 电瓶车不随存档保存，读档后下车
@@ -11936,6 +11977,7 @@ function applySave(s) {
   }
   // 主线进度（旧存档没有 story 时从第一章开始，已完成的进度会自动追上）
   loadStoryFromSave(s.story, s.placed);
+  if (scooterUpgraded) progress.done.scooter = true; // v6.53：已装过外部件的存档补记手账
   syncJournalUI();
   syncUI();
   if (s.player && state.world === 'mc') {
@@ -12333,7 +12375,14 @@ window.__isle = {
   },
   setDriftHeld: (v) => { driftBtnHeld = !!v; if (driftBtn) driftBtn.classList.toggle('holding', driftBtnHeld); },
   get driftConst() {
-    return { RIDE_SPEED_MULT, DRIFT_CHARGE_TIME, DRIFT_BOOST_TIME, DRIFT_BOOST_MULT, DRIFT_SPEED_MULT, SCOOTER_DECK };
+    return { RIDE_SPEED_MULT, DRIFT_CHARGE_TIME, DRIFT_BOOST_TIME, DRIFT_BOOST_MULT, DRIFT_SPEED_MULT, SCOOTER_DECK, SCOOTER_PART_BASE_MULT, SCOOTER_PART_BOOST_MULT };
+  },
+  get scooterInfo() {
+    return {
+      upgraded: scooterUpgraded, partCrafted: scooterPartCrafted, part: invCount('scooterPart'),
+      baseMult: RIDE_SPEED_MULT * (scooterUpgraded ? SCOOTER_PART_BASE_MULT : 1),
+      boostMult: scooterUpgraded ? SCOOTER_PART_BOOST_MULT : DRIFT_BOOST_MULT,
+    };
   },
   // 主线 / 新手教程调试
   get story() {
