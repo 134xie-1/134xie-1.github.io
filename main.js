@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.54';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.54';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.55';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.55';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -3845,7 +3845,7 @@ const TUT_STEPS = [
     check: () => !!progress.done.craft },
   { id: 'ebike', title: '骑上电瓶车', text: '点顶栏的 🛵，骑上电瓶车兜一圈吧！',
     check: () => riding },
-  { id: 'drift', title: '漂移冲刺', text: '推着摇杆让车往前走，按住右边的「漂移」，等上面蓄力条满了再松开，就能冲刺啦！',
+  { id: 'drift', title: '漂移冲刺', text: '推着摇杆让车往前走，按住右边的「漂移」，等按钮外圈的圆环蓄满再松开，就能冲刺啦！',
     check: () => tutorial.driftBoosted },
   { id: 'finish', title: '教程完成', final: true,
     text: '太棒了！采花、砍树、做工作台、骑电瓶车和漂移冲刺你都学会了。点下面的「完成教程」回到大厅，然后点「开始游戏」开始你的浮空岛冒险吧！' },
@@ -4194,7 +4194,7 @@ function endDrift() {
     drift.dx = bx; drift.dz = bz; drift.hasDir = true;
     sfx('boost');
     vibrate('light');
-    toast('⚡ 蓄力满格 · 电瓶车冲刺！速度 ×3');
+    toast('⚡ 蓄力满格 · 电瓶车冲刺！速度 ×' + (scooterUpgraded ? SCOOTER_PART_BOOST_MULT : DRIFT_BOOST_MULT));
     if (tutorial.active) tutorial.driftBoosted = true;
     else story.driftBoosted = true;
   }
@@ -4223,7 +4223,7 @@ function syncDriftUI() {
   if (boosting) {
     show = true; mode = 'boost';
     pct = Math.round((drift.boost / DRIFT_BOOST_TIME) * 100);
-    text = '⚡ 冲刺加速 ×3';
+    text = '⚡ 冲刺加速 ×' + (scooterUpgraded ? SCOOTER_PART_BOOST_MULT : DRIFT_BOOST_MULT);
   } else if (active) {
     show = true;
     if (drift.full) { mode = 'full'; pct = 100; text = '蓄力已满 · 松开漂移冲刺'; }
@@ -5024,7 +5024,7 @@ function setRiding(on, quiet) {
       achieve('scooter');
       sfx('scooterOn');
       vibrate('light');
-      toast('🛵 骑上电瓶车 · 速度 ×3（按住「漂移」蓄力，满格松开冲刺）');
+      toast('🛵 骑上电瓶车 · 速度 ×' + (scooterUpgraded ? '3.9' : '3') + '（按住「漂移」蓄力，满格松开冲刺）');
     }
   } else {
     if (!riding) return;
@@ -5459,7 +5459,12 @@ function startSwing() {
   clearInterval(miningHoldTimer);
   // 只有放置方块才支持按住连放
   miningHoldTimer = setInterval(() => {
-    if (curTool === 'build' && !interactBtn.hidden) trigger();
+    // v6.55：弹窗（工作台/锻造台/背包等）打开时不再连发触发，否则关闭面板会被残留的定时器再次打开
+    if (document.body.classList.contains('hud-hidden')) return;
+    if (curTool !== 'build' || interactBtn.hidden) return;
+    // 只有「按住连续放方块」才连发：当前有可交互目标（门/篝火/提灯/工作台/传送门等）时只触发一次，避免被反复开关
+    if (promptTarget) return;
+    trigger();
   }, 320);
 }
 function stopSwing() {
@@ -12236,7 +12241,7 @@ const MENU_SPLASHES = [
   '由 134xie 打造！',
   '100% 方块！',
   '试试顶栏的 🛵！',
-  '探索手账有 19 件事！',
+  '探索手账有 ' + ACHIEVEMENTS.length + ' 件事！',
   '我的世界在电脑里！',
   '联机大厅找好友！',
   '小心夜里的丧尸！',
@@ -12368,6 +12373,11 @@ function syncHudHidden() {
     if (el && !el.hidden) { open = true; break; }
   }
   document.body.classList.toggle('hud-hidden', open);
+  // v6.55：弹窗一打开就停掉按住连发/连挖，避免手指松开事件丢失时残留定时器（关闭工作台又被重新打开）
+  if (open) {
+    try { stopSwing(); } catch (err) { /* ignore */ }
+    try { stopAttackHold(); } catch (err) { /* ignore */ }
+  }
 }
 {
   const mo = new MutationObserver(syncHudHidden);
