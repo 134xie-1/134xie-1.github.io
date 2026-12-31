@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.53';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.53';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.54';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.54';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
@@ -2423,6 +2423,7 @@ const ACHIEVEMENTS = [
   { id: 'fireboss', icon: '🌋', title: '击败火云巨兽', desc: '在火云维度击败火云巨兽（生命 3000）' },
   { id: 'forge', icon: '⚒', title: '锻造出第一件火云装备', desc: '在锻造台把蚀星装备和火云山石锻造成火云装备' },
   { id: 'scooter', icon: '🛵', title: '给电瓶车装上外部件', desc: '在工作台做 ⚙️ 电瓶车外部件（10 火云山石 + 10 蚀星），拿到锻造台和电瓶车合成' },
+  { id: 'firerevive', icon: '🔥', title: '用火云火种复活火云巨兽', desc: '在工作台做 🔥 火云火种（5 火云山石 + 10 星光碎片），到传送门处复活火云巨兽再打一次' },
   { id: 'emote', icon: '👋', title: '给联机好友发个表情', desc: '联机进房间后，在联机面板点一个快捷表情' },
 ];
 
@@ -2949,20 +2950,54 @@ function loadBoss2State() {
   boss.cutscene = -1;
   boss.action = null;
   boss.maxHp = BOSS2_MAX_HP;
-  if (!(boss2Hp > 0)) boss2Hp = BOSS2_MAX_HP; // 上次被击败过：这次满血重生
-  boss.hp = Math.max(1, Math.min(BOSS2_MAX_HP, Math.round(boss2Hp)));
-  boss2Hp = boss.hp;
-  boss.x = BOSS2_SPAWN.x; boss.z = BOSS2_SPAWN.z;
-  boss.anim = 0; boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0.7; boss.glow = 0;
-  bossResetPose();
+  // v6.54：火云巨兽被击败后（boss2Hp <= 0）不会自己满血重生，要在传送门处用 🔥 火云火种复活
+  if (boss2Hp > 0) {
+    boss.active = true;
+    boss.hp = Math.max(1, Math.min(BOSS2_MAX_HP, Math.round(boss2Hp)));
+    boss2Hp = boss.hp;
+    boss.x = BOSS2_SPAWN.x; boss.z = BOSS2_SPAWN.z;
+    boss.anim = 0; boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0.7; boss.glow = 0;
+    bossResetPose();
+    resetBossCooldowns(true);
+  } else {
+    boss.active = false;
+    boss.hp = 0;
+    boss.hurt = 0; boss.atkAnim = 0; boss.atkCd = 0; boss.spawnT = 0; boss.glow = 0;
+  }
   bossFx.length = 0;
   setBossCast('');
-  resetBossCooldowns(true);
   bossBarKey = '';
   bossBarSync();
 }
+// v6.54：火云巨兽是否正等着用火云火种复活（已击败、当前没有血量留存）
+function fireBossWaitingRevive() {
+  return state.world === 'isle' && state.dim === 0 && !!story.fireBossDefeated && !(boss2Hp > 0);
+}
+function firePortalLabel() {
+  if (fireBossWaitingRevive()) {
+    return invCount('fireSeed') > 0 ? '🔥 放入火云火种 · 复活火云巨兽' : '🔥 需要火云火种（工作台制作）';
+  }
+  return '🔥 进入火云维度（第三维度）';
+}
+function fireLeaveToast() {
+  return boss.active && boss.kind === 2
+    ? '已回到浮空岛 · 点传送门可以继续打火云巨兽'
+    : '已回到浮空岛 · 带着 🔥 火云火种到传送门复活火云巨兽';
+}
 function enterFireDim() {
   if (state.world !== 'isle' || state.dim !== 0 || tutorial.active || pcMc) return false;
+  // v6.54：上次被击败过 → 需要 1 个火云火种复活；没有火种就进不去
+  const reviving = !(boss2Hp > 0);
+  if (reviving) {
+    if (invCount('fireSeed') < 1) {
+      sfx('err');
+      toast('🔥 火云巨兽已被击败，需要 1 个 🔥 火云火种才能复活它（工作台：🌋5 火云山石 + 💫10 星光碎片）');
+      return false;
+    }
+    invTake('fireSeed', 1);
+    boss2Hp = BOSS2_MAX_HP;
+    achieve('firerevive');
+  }
   state.dim = 2;
   if (riding) { riding = false; updateScooterBtn(); resetDrift(); }
   if (state.mode !== 'first') setMode('first');
@@ -2975,7 +3010,9 @@ function enterFireDim() {
   player.ground = groundAt(player.x, player.z);
   sfx('bossRoar');
   vibrate('light');
-  toast('🔥 你进入了第三维度 · 火云维度！' + BOSS2_NAME + ' 在等你（生命 ' + boss.hp + '）');
+  toast(reviving
+    ? '🔥 火云火种燃起，' + BOSS2_NAME + ' 复活了！（剩余火种 ' + invCount('fireSeed') + '）'
+    : '🔥 你进入了第三维度 · 火云维度！' + BOSS2_NAME + ' 在等你（生命 ' + boss.hp + '）');
   story.fireVisited = true;
   achieve('fireland');
   bossBarKey = '';
@@ -3561,9 +3598,9 @@ function defeatBoss2() {
   invAdd('firestone', FIRESTONE_BOSS_DROP);
   story.fireBossDefeated = true;
   achieve('fireboss');
-  toast('🎉 击败了 ' + BOSS2_NAME + '！掉落 🌋 火云山石 ×' + FIRESTONE_BOSS_DROP);
+  toast('🎉 击败了 ' + BOSS2_NAME + '！掉落 🌋 火云山石 ×' + FIRESTONE_BOSS_DROP + ' · 再次挑战需要 🔥 火云火种');
   setTimeout(() => {
-    if (state.dim === 2) leaveFireDim({ toast: '已回到浮空岛 · 点传送门可以再去火云维度', flash: true });
+    if (state.dim === 2) leaveFireDim({ toast: '已回到浮空岛 · 带着 🔥 火云火种到传送门复活火云巨兽', flash: true });
   }, 1400);
 }
 function bossTick(dt) {
@@ -5239,7 +5276,7 @@ INTERACTABLES.push({
   zone: () => state.world === 'isle' && state.dim === 2 && !pcMc && !tutorial.active,
   active: () => true,
   label: () => '🔥 进入传送门回到浮空岛',
-  act: () => leaveFireDim({ toast: '已回到浮空岛 · 点传送门可以再去火云维度', flash: true }),
+  act: () => leaveFireDim({ toast: fireLeaveToast(), flash: true }),
 });
 
 let promptTarget = null;
@@ -5278,9 +5315,9 @@ function updatePrompt() {
     setPrompt({ label: () => '使用工作台', act: () => openCraftPanel() });
     return;
   }
-  // 看着放置的传送门 → 进入第三维度（火云维度）
+  // 看着放置的传送门 → 进入第三维度（火云维度）；火云巨兽被击败后改为「放入火云火种复活」
   if (targetedBlock && targetedBlock.alive && targetedBlock.mat === 'portal' && state.world === 'isle' && state.dim === 0) {
-    setPrompt({ label: () => '🔥 进入火云维度（第三维度）', act: () => enterFireDim() });
+    setPrompt({ label: () => firePortalLabel(), act: () => enterFireDim() });
     return;
   }
   // 看着放置的锻造台 → 打开锻造台
@@ -5291,7 +5328,7 @@ function updatePrompt() {
   // 站得近也能用：不要求瞄准得很准，靠近放下的传送门 / 锻造台就出现提示
   if (state.world === 'isle' && state.dim === 0) {
     if (nearestPlacedBlock('portal', 1.85)) {
-      setPrompt({ label: () => '🔥 进入火云维度（第三维度）', act: () => enterFireDim() });
+      setPrompt({ label: () => firePortalLabel(), act: () => enterFireDim() });
       return;
     }
     if (nearestPlacedBlock('forge', 1.95)) {
@@ -6155,6 +6192,7 @@ const ITEMS = {
   forge: { name: '锻造台', icon: '⚒', place: 'forge' },
   firestone: { name: '火云山石', icon: '🌋' },
   scooterPart: { name: '电瓶车外部件', icon: '⚙️' },
+  fireSeed: { name: '火云火种', icon: '🔥' },
 };
 // 盔甲：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 const ARMOR_SLOTS = [
@@ -8314,7 +8352,7 @@ INTERACTABLES.push({
 }
 
 // 合成配方
-const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💫', eclipse: '💠', firestone: '🌋', scooterPart: '⚙️' };
+const LABEL_ICONS = { stone: '⛏', wood: '🪵', ore: '✨', apple: '🍎', rotten: '🥩', shard: '💫', eclipse: '💠', firestone: '🌋', scooterPart: '⚙️', fireSeed: '🔥' };
 const RECIPES = [
   { id: 'torch', name: '火把', icon: '🔥', cost: { wood: 1, stone: 1 }, gives: { torch: 2 }, desc: '插在地上，夜晚照亮周围约 4 米；照明范围内不刷丧尸' },
   { id: 'workbench', name: '工作台', icon: '🛠', cost: { wood: 4 }, gives: { workbench: 1 }, desc: '可放在地上，点「使用工作台」打开完整合成' },
@@ -8332,6 +8370,7 @@ const RECIPES = [
   { id: 'portal', name: '传送门', icon: '🌀', cost: { shard: 30, eclipse: 30 }, gives: { portal: 1 }, desc: '放到地上，点它进入第三维度「火云维度」' },
   { id: 'forge', name: '锻造台', icon: '⚒', cost: { wood: 6, stone: 6 }, gives: { forge: 1 }, desc: '放到地上，用 🌋 火云山石把蚀星装备锻造成火云装备' },
   { id: 'scooter_part', name: '电瓶车外部件', icon: '⚙️', cost: { firestone: 10, eclipse: 10 }, gives: { scooterPart: 1 }, once: true, desc: '拿到锻造台和电瓶车合成：平时速度 +30%，冲刺速度变基础的 6 倍' },
+  { id: 'fire_seed', name: '火云火种', icon: '🔥', cost: { firestone: 5, shard: 10 }, gives: { fireSeed: 1 }, desc: '到传送门处放 1 个复活火云巨兽，再进去打一次（可反复制作）' },
 ];
 // 盔甲配方：4 个部位 × 3 种品质（木甲 / 石甲 / 蚀星甲）
 for (const tier of ARMOR_TIERS) {
@@ -8431,6 +8470,7 @@ function craftDo(id) {
   if (r.gives.portal) { invAdd('portal', r.gives.portal); story.portalMade = true; achieve('portal'); }
   if (r.gives.forge) invAdd('forge', r.gives.forge);
   if (r.gives.scooterPart) { scooterPartCrafted = true; invAdd('scooterPart', r.gives.scooterPart); toast('打造出 电瓶车外部件！⚙️ 拿到锻造台和电瓶车合成'); }
+  if (r.gives.fireSeed) { invAdd('fireSeed', r.gives.fireSeed); toast('做出 火云火种！🔥 到传送门处复活火云巨兽'); }
   syncToolLabels();
   if (r.once) r.done = true;
   achieve('craft');
@@ -11435,6 +11475,7 @@ function renderBrowserApp(body) {
     + '<li>主线：每座岛都有一枚星核，全部找齐后到小屋右侧的浮空灯台放上星核，会放出强光并召唤「星蚀巨兽」（生命 2000），同时把你传送到第二维度「蚀星维度」。</li>'
     + '<li>星蚀巨兽会用：普通攻击（10 伤害，1 秒冷却）、陨石砸击（15 / 8 秒）、横冲直撞（15 / 10 秒）、野蛮爆砸（20 / 14 秒）、专属技能「星蚀射线」（16 / 12 秒，细线预警后旋转扫射，跑出光束就能躲）、专属技能「引力漩涡」（18 / 16 秒，把你往中心吸，约 1 秒后炸开，跑出圈就能躲）。</li>'
     + '<li>第三维度「火云维度」：在工作台用 30 星光碎片 + 30 蚀星做「传送门」，放到岛上点它进入。火云巨兽生命 3000，会用普通攻击（12）、火雨流星（18 / 8 秒）、烈焰冲撞（18 / 10 秒）、熔岩爆砸（24 / 14 秒）、专属技能「烈焰吐息」（20 / 12 秒，前方扇形喷火，躲到侧面或背后）、专属技能「追踪火球」（16 / 16 秒，连发 3 颗会拐弯的火球，保持侧移就能甩开）。击败掉 30 枚火云山石。</li>'
+    + '<li>火云火种（5 火云山石 + 10 星光碎片 → 1 个，工作台反复制作）：火云巨兽被击败后不会自己重生，带着火云火种到传送门处，提示会变成「放入火云火种 · 复活火云巨兽」，点它消耗 1 个火种就能复活它并进入火云维度再打一次；没有火种进不去。</li>'
     + '<li>锻造台（6 木料 + 6 石块）：把蚀星甲部件 + 8 火云山石锻成火云甲（整套减伤 72%）；蚀星工具 + 10 火云山石锻成火云剑（78 / 蓄力 156）、火云镐（4 倍速）、火云斧（砍树 12 木料）。</li>'
     + '<li>电瓶车外部件：工作台用 10 火云山石 + 10 蚀星做「电瓶车外部件」，拿到锻造台和电瓶车合成。升级后电瓶车平时速度 +30%（走路的 3.9 倍），冲刺速度变成基础速度的 6 倍（走路的 23.4 倍）；长矛冲刺伤害也跟着更高（约 664）。</li>'
     + '<li>长矛（4 木料 + 2 石块）：伤害随当前移速提高——站定 20、走路约 48、电瓶车约 103、冲刺约 268（蓄力翻倍）；攻击距离比剑更远。</li>'
@@ -11841,6 +11882,7 @@ function applySave(s) {
   inv.shard = (s.inv && s.inv.shard) || 0;
   inv.eclipse = (s.inv && s.inv.eclipse) || 0;
   inv.firestone = (s.inv && s.inv.firestone) || 0;
+  inv.fireSeed = (s.inv && s.inv.fireSeed) || 0;
   inv.portal = (s.inv && s.inv.portal) || 0;
   inv.forge = (s.inv && s.inv.forge) || 0;
   inv.scooterPart = (s.inv && s.inv.scooterPart) || 0;
@@ -11978,6 +12020,8 @@ function applySave(s) {
   // 主线进度（旧存档没有 story 时从第一章开始，已完成的进度会自动追上）
   loadStoryFromSave(s.story, s.placed);
   if (scooterUpgraded) progress.done.scooter = true; // v6.53：已装过外部件的存档补记手账
+  // v6.54：存档停在火云维度但巨兽已被击败时，送回主岛（要带火云火种才能再复活它）
+  if (state.dim === 2 && !(boss2Hp > 0)) leaveFireDim({ toast: '已回到浮空岛 · 带着 🔥 火云火种到传送门复活火云巨兽' });
   syncJournalUI();
   syncUI();
   if (s.player && state.world === 'mc') {
@@ -12383,6 +12427,9 @@ window.__isle = {
       baseMult: RIDE_SPEED_MULT * (scooterUpgraded ? SCOOTER_PART_BASE_MULT : 1),
       boostMult: scooterUpgraded ? SCOOTER_PART_BOOST_MULT : DRIFT_BOOST_MULT,
     };
+  },
+  get fireRevive() {
+    return { waiting: fireBossWaitingRevive(), boss2Hp, seeds: invCount('fireSeed'), label: firePortalLabel() };
   },
   // 主线 / 新手教程调试
   get story() {
