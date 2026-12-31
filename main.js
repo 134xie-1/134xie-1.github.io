@@ -1,7 +1,7 @@
 /* 浮空岛 — low-poly floating island scene rendered with WebGL. */
 
-import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.55';
-import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.55';
+import { mqttConnect, ntfyConnect, localConnect } from './net.js?v=6.56';
+import { sfx, unlockAudio, setMuted, isMuted, startAmbient } from './audio.js?v=6.56';
 
 // 首次触摸/按键时解锁音频（浏览器要求用户手势）
 window.addEventListener('pointerdown', () => { unlockAudio(); }, { passive: true });
